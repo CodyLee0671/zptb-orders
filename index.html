@@ -156,8 +156,13 @@
       .field label{ font-size:12.5px; font-weight:600; color:var(--ink2); }
       .field label .en{ margin-left:5px; }
       .field input,.field select,.field textarea{ border:1px solid var(--line); border-radius:9px;
-        background:var(--surface); padding:10px 14px; width:100%; line-height:1.55;
+        background:var(--surface); padding:10px 14px; width:100%; max-width:100%; min-width:0;
+        box-sizing:border-box; line-height:1.55;
         transition:border-color .15s, box-shadow .15s; }
+      /* iOS Safari 的 date 输入框有固有最小宽度，会撑出卡片右边：强制跟随容器宽度，
+         去掉原生外观但点按仍弹出系统日期选择器 */
+      .field input[type="date"]{ -webkit-appearance:none; appearance:none; width:100%; min-width:0; max-width:100%; }
+      .field input[type="date"]::-webkit-date-and-time-value{ text-align:left; margin:0; }
       .field textarea{ min-height:64px; resize:vertical; line-height:1.65; }
       .field input:focus,.field select:focus,.field textarea:focus{ outline:none; border-color:var(--brand); box-shadow:0 0 0 3px var(--focus-ring); }
       .field input::placeholder,.field textarea::placeholder{ color:var(--ink2); opacity:.75; }
@@ -203,7 +208,7 @@
 
       /* order list */
       .searchbar{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
-      .searchbar input[type="search"]{ flex:1 1 220px; border:1px solid var(--line); border-radius:9px;
+      .searchbar input[type="search"]{ flex:1 1 220px; min-width:0; border:1px solid var(--line); border-radius:9px;
         padding:10px 14px; background:var(--surface); transition:border-color .15s, box-shadow .15s; }
       .searchbar input[type="search"]:focus{ outline:none; border-color:var(--brand); box-shadow:0 0 0 3px var(--focus-ring); }
       .chips{ display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px; }
@@ -670,15 +675,17 @@
           if (manual) toast('已拉取最新数据 Pulled latest');
         }
         saveMeta(); renderSyncbar();
-        /* 正在填下单表单 / 在详情页补用量 / 改设置时不整页重画：
+        /* 正在填下单表单 / 在详情页补用量时不整页重画：
            重画会把还没提交的输入冲掉（表单页还会把款列表重置成一张空白款）。
            数据已经合并进本机，离开当前页再进来就是最新的 */
-        if (current.view === 'orderForm' || current.view === 'detail' || current.view === 'settings') return;
+        if (current.view === 'orderForm' || current.view === 'detail') return;
         render();
       });
     }
 
-    /* config: 码数/款式/颜色，全员共享 */
+    /* config: 码数/款式/颜色由工作台「设置」统一维护，本站只读：
+       每次同步从服务器 GET /api/bulk/config 拉最新列表用作下拉选项；
+       拉不到时用本机上次缓存（再没有就用预设），本站不再提供修改这些列表的界面 */
     function fetchConfig(){
       if (!S.session) return Promise.resolve();
       return apiFetch('/api/bulk/config').then(function(r){ return r.ok ? r.json() : null; })
@@ -686,11 +693,6 @@
           S.config = { sizes: j.sizes || S.config.sizes, styles: j.styles || S.config.styles, colors: j.colors || S.config.colors };
           saveConfig();
         } }).catch(function(){});
-    }
-    function pushConfig(){
-      saveConfig();
-      if (!S.session) return;
-      apiFetch('/api/bulk/config', { method:'POST', body: JSON.stringify(S.config) }).catch(function(){});
     }
 
     /* ============================== stock & reservation ============================== */
@@ -802,14 +804,9 @@
       else if (current.view === 'detail') v.innerHTML = detailHTML(current.param), bindDetail(current.param);
       else if (current.view === 'sheet') v.innerHTML = sheetPageHTML(current.param), bindSheet(current.param);
       else if (current.view === 'approvals') v.innerHTML = approvalsHTML(), bindApprovals();
-      else if (current.view === 'settings') { if (can('edit')) { v.innerHTML = settingsHTML(), bindSettings(); } else v.innerHTML = settingsNoAccessHTML(); }
     }
     function noAccessHTML(){
       return '<div class="banner err"><b>当前账号没有大货订单的查看权限。</b><br>Your account has no Bulk Orders view permission. 请联系管理员在工作台里开通。Ask an admin to enable it in the Workbench.</div>';
-    }
-    function settingsNoAccessHTML(){
-      return '<div class="view-head">' + backBtn('home','返回 Back') + '<h1>设置<small>SETTINGS</small></h1></div>' +
-        '<div class="banner err"><b>当前账号没有修改设置的权限。</b><br>码数 / 款式 / 颜色是全员共享的，导入备份会覆盖本机数据，只有有「编辑」权限的账号能打开设置页。Settings are shared by everyone and importing a backup overwrites local data — only accounts with Edit permission can open this page. 请联系管理员在工作台里开通。</div>';
     }
     function backBtn(view, label){ return '<button class="btn" onclick="go(\'' + view + '\')">← ' + label + '</button>'; }
 
@@ -827,7 +824,6 @@
       }
       h += '<button class="entry" id="eList"><span class="t">查订单 <span class="arr">›</span></span><span class="d">Search Orders — 按客户 / 电话 / 单号查，点开可补用量、传纸样、改状态</span></button>';
       if (p.approve) h += '<button class="entry" id="eAppr"><span class="t">待审批 ' + (ap ? '<span class="badge">' + ap + '</span>' : '') + ' <span class="arr">›</span></span><span class="d">Status Approvals — 文员提交的订单状态变更，等你批准</span></button>';
-      if (p.edit) h += '<button class="entry" id="eSet"><span class="t">设置 <span class="arr">›</span></span><span class="d">Settings — 码数 / 款式 / 颜色（可自己加，如 2XS）、数据备份</span></button>';
       h += '</div>';
       var recent = S.orders.slice().sort(function(a, b){ return (b.created_at||0) - (a.created_at||0); }).slice(0, 5);
       if (recent.length) {
@@ -851,7 +847,6 @@
       var o = document.getElementById('eOld'); if (o) o.onclick = function(){ go('pickCustomer'); };
       document.getElementById('eList').onclick = function(){ go('orders'); };
       var a = document.getElementById('eAppr'); if (a) a.onclick = function(){ go('approvals'); };
-      var s = document.getElementById('eSet'); if (s) s.onclick = function(){ go('settings'); };
     }
 
     /* ============================== pick existing customer ============================== */
@@ -929,8 +924,7 @@
       h += '<div class="field"><label>款式 Style</label><select data-f="style">' + optList(S.config.styles, it.style, '— 选款式 —') + '</select></div>';
       h += '<div class="field"><label>颜色 Colour</label><select data-f="color">' + optList(S.config.colors, it.color, '— 选颜色 —') + '</select></div>';
       h += '</div>';
-      h += '<div class="inline-add"><input data-newstyle placeholder="新款式名字 New style name"><button type="button" class="btn small" data-addstyle="' + idx + '">＋ 加款式</button>' +
-           '<input data-newcolor placeholder="新颜色 New colour"><button type="button" class="btn small" data-addcolor="' + idx + '">＋ 加颜色</button></div>';
+      h += '<div class="muted" style="margin-top:6px">新款式 / 新颜色在工作台「设置」里统一添加，添加后这里就能选。New styles / colours are added in the Workbench Settings.</div>';
       /* fabric */
       h += '<hr class="divider"><div class="field"><label>布料 Fabric</label><div class="radio-row">' +
         '<label class="radio-chip ' + (fab.source === 'warehouse' ? 'on' : '') + '"><input type="radio" name="fabsrc' + idx + '" value="warehouse" ' + (fab.source === 'warehouse' ? 'checked' : '') + '> 仓库布料 Warehouse</label>' +
@@ -950,7 +944,7 @@
       S.config.sizes.forEach(function(sz){
         h += '<div class="size-cell"><span class="sz">' + esc(sz) + '</span><input type="number" min="0" inputmode="numeric" data-size="' + esc(sz) + '" value="' + esc(it.sizes[sz] || '') + '" placeholder="0"></div>';
       });
-      h += '</div><div class="inline-add"><input data-newsize placeholder="新码数，如 2XS New size"><button type="button" class="btn small" data-addsize="' + idx + '">＋ 加码数</button></div>';
+      h += '</div><div class="muted" style="margin-top:6px">需要新码数（如 2XS）？在工作台「设置」里添加，添加后这里就能选。Need a new size? Add it in the Workbench Settings.</div>';
       h += '<div class="muted" style="margin-top:6px">这一款共 <b data-itemqty>0</b> 件 Total for this style</div>';
       /* price / craft / files */
       h += '<div class="grid" style="margin-top:10px"><div class="field"><label>单价 Unit price</label><input type="number" min="0" step="0.01" inputmode="decimal" data-f="unit_price" value="' + esc(it.unit_price) + '"></div></div>';
@@ -1031,9 +1025,6 @@
       Array.prototype.forEach.call(document.querySelectorAll('[data-del-item]'), function(b){ b.onclick = function(){ collectItems(); formItems.splice(num(b.getAttribute('data-del-item')), 1); renderFormItems(); updateTotals(); }; });
       Array.prototype.forEach.call(document.querySelectorAll('[data-addacc]'), function(b){ b.onclick = function(){ collectItems(); formItems[num(b.getAttribute('data-addacc'))].accessories.push({ source:'warehouse', code:'', name:'', unit:'' }); renderFormItems(); updateTotals(); }; });
       Array.prototype.forEach.call(document.querySelectorAll('[data-delacc]'), function(b){ b.onclick = function(){ var blk = b.closest('[data-item]'); var idx = num(blk.getAttribute('data-item')); collectItems(); formItems[idx].accessories.splice(num(b.getAttribute('data-delacc')), 1); renderFormItems(); updateTotals(); }; });
-      Array.prototype.forEach.call(document.querySelectorAll('[data-addsize]'), function(b){ b.onclick = function(){ var blk = b.closest('[data-item]'); var inp = blk.querySelector('[data-newsize]'); var v = inp.value.trim(); if (!v) { toast('先填码数名字 Enter a size name'); return; } if (S.config.sizes.indexOf(v) < 0) { S.config.sizes.push(v); pushConfig(); } collectItems(); renderFormItems(); updateTotals(); toast('已加码数 ' + v + '（全员共享）'); }; });
-      Array.prototype.forEach.call(document.querySelectorAll('[data-addstyle]'), function(b){ b.onclick = function(){ var blk = b.closest('[data-item]'); var v = blk.querySelector('[data-newstyle]').value.trim(); if (!v) { toast('先填款式名字 Enter a style name'); return; } if (S.config.styles.indexOf(v) < 0) { S.config.styles.push(v); pushConfig(); } collectItems(); formItems[num(b.getAttribute('data-addstyle'))].style = v; renderFormItems(); updateTotals(); }; });
-      Array.prototype.forEach.call(document.querySelectorAll('[data-addcolor]'), function(b){ b.onclick = function(){ var blk = b.closest('[data-item]'); var v = blk.querySelector('[data-newcolor]').value.trim(); if (!v) { toast('先填颜色名字 Enter a colour name'); return; } if (S.config.colors.indexOf(v) < 0) { S.config.colors.push(v); pushConfig(); } collectItems(); formItems[num(b.getAttribute('data-addcolor'))].color = v; renderFormItems(); updateTotals(); }; });
       Array.prototype.forEach.call(document.querySelectorAll('[data-item]'), function(block){ updateItemQty(block); });
     }
     function refreshStockInfos(block){
@@ -1343,48 +1334,6 @@
         var doc = '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><title>排产单 ' + esc(o.order_no) + '</title><style>body{font-family:"PingFang SC","Microsoft YaHei",sans-serif;color:#111;padding:24px}h1{font-size:21px;text-align:center;margin:0 0 2px;color:#10304f}.sub{text-align:center;color:#5c7189;font-size:12.5px;margin-bottom:14px;border-bottom:3px double #10304f;padding-bottom:12px}table{border-collapse:collapse;width:100%;margin:8px 0 16px}th,td{border:1px solid #b9c8d8;padding:8px 10px;font-size:13.5px;text-align:left}th{background:#eef3f8;color:#10304f}td.c,th.c{text-align:center}.meta{display:flex;flex-wrap:wrap;gap:6px 26px;font-size:14px;margin-bottom:6px}.sheet-logo{text-align:center;margin-bottom:8px}.sheet-logo img{height:52px;width:auto}@media print{body{padding:0}}</style></head><body>' + sheetHTML(o) + '</body></html>';
         var blob = new Blob([doc], { type:'text/html' }); var u = URL.createObjectURL(blob);
         triggerDownload(u, '排产单-' + o.order_no + '.html'); setTimeout(function(){ URL.revokeObjectURL(u); }, 4000);
-      };
-    }
-
-    /* ============================== settings ============================== */
-    function settingsHTML(){
-      var h = '<div class="view-head">' + backBtn('home','返回 Back') + '<h1>设置<small>SETTINGS</small></h1></div>';
-      ['sizes','styles','colors'].forEach(function(kind){
-        var titles = { sizes:'码数 Sizes', styles:'款式 Styles', colors:'颜色 Colours' };
-        h += '<div class="card"><h2>' + titles[kind] + ' <small>全员共享，加了大家都能选</small></h2><div class="chips">' +
-          S.config[kind].map(function(x){ return '<span class="chip">' + esc(x) + ' <a href="#" data-delcfg="' + kind + ':' + esc(x) + '" style="color:var(--danger);text-decoration:none;font-weight:700">✕</a></span>'; }).join('') + '</div>' +
-          '<div class="inline-add"><input id="new_' + kind + '" placeholder="新增，如 ' + (kind === 'sizes' ? '2XS' : kind === 'styles' ? '卫衣' : '军绿色') + '"><button class="btn small" data-addcfg="' + kind + '">＋ 添加 Add</button></div></div>';
-      });
-      h += '<div class="card"><h2>数据备份 <small>Backup</small></h2><p class="muted">把本机的订单、客户、配置导出成一个文件存好；换手机时导入就能恢复。登录后数据会同步到服务器，备份是多一层保险。</p>' +
-        '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="btnExport">⬇ 导出备份 Export</button>' +
-        '<label class="btn" style="cursor:pointer">⬆ 导入备份 Import<input type="file" id="importFile" accept=".json" style="display:none"></label></div></div>';
-      h += '<div class="card"><h2>仓库库存快照 <small>Warehouse stock snapshot</small></h2><p class="muted">已缓存 ' + S.stock.length + ' 种仓库货（登录后点「刷新拉取」更新）。下单选布料/辅料时显示剩余量、已预留和可用量；下单不扣库存，仓库出库才扣。</p></div>';
-      return h;
-    }
-    function bindSettings(){
-      Array.prototype.forEach.call(document.querySelectorAll('[data-addcfg]'), function(b){
-        b.onclick = function(){ var kind = b.getAttribute('data-addcfg'); var v = document.getElementById('new_' + kind).value.trim(); if (!v) return;
-          if (S.config[kind].indexOf(v) < 0) { S.config[kind].push(v); pushConfig(); } render(); toast('已添加 ' + v); };
-      });
-      Array.prototype.forEach.call(document.querySelectorAll('[data-delcfg]'), function(a){
-        a.onclick = function(e){ e.preventDefault(); var parts = a.getAttribute('data-delcfg').split(':'); var kind = parts[0], val = parts.slice(1).join(':');
-          S.config[kind] = S.config[kind].filter(function(x){ return x !== val; }); pushConfig(); render(); };
-      });
-      document.getElementById('btnExport').onclick = function(){
-        var data = JSON.stringify({ orders: S.orders, customers: S.customers, config: S.config, exported_at: Date.now() }, null, 1);
-        var blob = new Blob([data], { type:'application/json' }); var u = URL.createObjectURL(blob);
-        triggerDownload(u, '大货订单备份-' + todayStr() + '.json'); setTimeout(function(){ URL.revokeObjectURL(u); }, 4000);
-      };
-      document.getElementById('importFile').onchange = function(e){
-        var f = e.target.files[0]; if (!f) return;
-        var r = new FileReader();
-        r.onload = function(){ try { var j = JSON.parse(String(r.result));
-          if (Array.isArray(j.orders)) { S.orders = j.orders; saveOrders(); }
-          if (Array.isArray(j.customers)) { S.customers = j.customers; saveCustomers(); }
-          if (j.config) { S.config = j.config; saveConfig(); }
-          toast('导入完成 Imported'); go('home');
-        } catch(err){ toast('文件不对，导入失败 Invalid file'); } };
-        r.readAsText(f);
       };
     }
 
