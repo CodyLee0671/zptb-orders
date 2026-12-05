@@ -127,7 +127,14 @@
       @media (max-width:560px){ .syncbar{ padding:18px 16px 0; } }
       .sync-card{ background:var(--surface); border:1px solid var(--line-soft); border-radius:var(--radius);
         padding:16px 18px; display:flex; gap:12px; align-items:center; flex-wrap:wrap; box-shadow:var(--shadow); }
-      .sync-note{ font-size:13.5px; color:var(--ink2); flex:1 1 220px; line-height:1.7; }
+      .sync-note{ font-size:13.5px; color:var(--ink2); flex:1 1 100%; line-height:1.7; }
+      /* 刷新拉取 / 一键上传：同一行并排，各占一半，文字单行不溢出 */
+      .sync-actions{ display:flex; gap:8px; width:100%; }
+      .sync-actions .btn{ flex:1 1 0; min-width:0; white-space:nowrap; padding-left:6px; padding-right:6px; }
+      @media (max-width:520px){
+        .sync-actions .btn{ font-size:13.5px; gap:5px; }
+        .sync-actions .btn .en{ display:none; }
+      }
       .sync-note b{ color:var(--ink); }
 
       /* ---------- buttons ---------- */
@@ -371,10 +378,12 @@
       { code:'producing', zh:'生产中', en:'Producing' },
       { code:'delivered', zh:'已交货', en:'Delivered' }
     ];
+    /* 与服务器 DEFAULT_BULK_CONFIG 保持一致（仅作首次拉取前的兜底，
+       登录后以下拉以 GET /api/bulk/config 返回的为准） */
     var DEFAULT_CONFIG = {
-      sizes: ['XS','S','M','L','XL','2XL','3XL','4XL','5XL','6XL','Free Size'],
-      styles: ['T恤','Polo衫','衬衫','校服','军装','工作服','裤子','夹克'],
-      colors: ['黑色','白色','灰色','藏青色','宝蓝色','红色','绿色','黄色','橙色','粉色','紫色','卡其色']
+      sizes: ['XS','S','M','L','XL','2XL','3XL','4XL','5XL','6XL','均码'],
+      styles: ['T恤','Polo','校服','军装','衬衫','裤子','裙子','外套'],
+      colors: ['白色','黑色','红色','黄色','蓝色','绿色','灰色','藏青色','粉色','橙色','紫色','棕色']
     };
     /* ============================== state ============================== */
     var S = {
@@ -386,7 +395,8 @@
       session: load(LS.session, null),      /* {token, user:{username,...}, perms:{...}} */
       meta: load(LS.meta, { lastUser:'', clearEpoch:0, lastPull:0, device:'' }),
       serverRequests: null,                 /* 登录后从服务器拉到的待审批（状态变更） */
-      editRequests: null                    /* 订单修改审批申请：GET /api/bulk/edit-requests（自己的申请状态 + 待审批） */
+      editRequests: null,                   /* 订单修改审批申请：GET /api/bulk/edit-requests（自己的申请状态 + 待审批） */
+      deleteRequests: null                  /* 订单删除申请：GET /api/bulk/delete-requests（审批人看全部待审批，其他人看自己的） */
     };
     if (!S.meta.device) { S.meta.device = randCode(2); saveMeta(); }
     /* 旧版的本机试用 / 模拟身份已下线，清掉它留下的本机键 */
@@ -578,13 +588,29 @@
       var last = S.meta.lastPull ? ('上次拉取 Last pull ' + new Date(S.meta.lastPull).toLocaleString()) : '尚未拉取 Not pulled yet';
       el.innerHTML = '<div class="sync-card">' +
         '<div class="sync-note"><b>数据先存本机，点「一键上传」别人才能看到。</b><br>Saved on this device first — tap Upload so others can see it. · ' + esc(last) + '</div>' +
+        '<div class="sync-actions">' +
         '<button class="btn" id="btnPull">↻ 刷新拉取 <span class="en">Refresh</span></button>' +
         '<button class="btn upload" id="btnPush" ' + (n ? '' : 'disabled') + '>⬆ 一键上传服务器 <span class="en">Upload</span>' + (n ? '（' + n + '）' : '') + '</button>' +
-        '</div>';
+        '</div></div>';
       document.getElementById('btnPull').onclick = function(){ pullAll(true); };
       var bp = document.getElementById('btnPush'); if (bp) bp.onclick = function(){ pushAll(); };
     }
     function goLogin(){ location.href = HUB + '?next=' + encodeURIComponent(location.href.split('?')[0]); }
+
+    /* 打开页面时用 GET /api/auth/me 刷新一次账号与权限：管理员在工作台改了
+       权限后，本站不用重新登录就能生效（服务器本来就按最新权限拦截，
+       本机缓存不刷新会出现按钮显隐和服务器不一致）。401 时 apiFetch 会清会话。 */
+    function refreshSession(){
+      if (!S.session) return Promise.resolve();
+      return apiFetch('/api/auth/me').then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(j){
+          if (j && j.user) {
+            S.session.user = j.user;
+            if (j.user.permissions) S.session.perms = j.user.permissions;
+            saveSession();
+          }
+        }).catch(function(){});
+    }
 
     /* SSO: hub 回跳带 ?code=，换取 token */
     function exchangeCode(code){
@@ -596,7 +622,9 @@
             var uname = user.username || '';
             if (S.meta.lastUser && uname && S.meta.lastUser !== uname) wipeLocalBusiness(); /* 换账号清本机数据 */
             S.meta.lastUser = uname; saveMeta();
-            S.session = { token: j.token || j.session_token, user: user, perms: j.permissions || j.perms || null };
+            /* 服务器 exchange 只回 {token, user}，权限在 user.permissions 里
+               （publicUser），顶层没有 permissions 字段 */
+            S.session = { token: j.token || j.session_token, user: user, perms: user.permissions || j.permissions || j.perms || null };
             saveSession(); renderWho(); renderSyncbar();
           }
         }).catch(function(){});
@@ -634,7 +662,7 @@
           var skippedIds = ((res.j && res.j.skipped_deleted) || []).map(function(s){ return (s && typeof s === 'object') ? s.id : s; });
           rows.forEach(function(row){
             var list = row.table === 'bulk_orders' ? S.orders : S.customers;
-            list.forEach(function(rec){ if (rec.id === row.id && skippedIds.indexOf(row.id) < 0) rec._dirty = false; });
+            list.forEach(function(rec){ if (rec.id === row.id && skippedIds.indexOf(row.id) < 0) { rec._dirty = false; rec._everSynced = true; } });
           });
           saveOrders(); saveCustomers(); renderSyncbar();
           toast('上传完成 Uploaded');
@@ -642,28 +670,55 @@
         })
         .catch(function(){ toast('上传失败，请检查网络后重试 Upload failed'); });
     }
-    function stripDirty(rec){ var c = {}; for (var k in rec) if (k !== '_dirty') c[k] = rec[k]; return c; }
+    /* 上传给服务器的数据不带任何下划线开头的本机标记（_dirty、_everSynced） */
+    function stripDirty(rec){ var c = {}; for (var k in rec) if (k.charAt(0) !== '_') c[k] = rec[k]; return c; }
+    /* 订单是否已经在服务器上：上传成功过或从服务器拉下来过。
+       从没上传过的单（_dirty 且没同步标记）删除时只删本机，不走审批 */
+    function orderSynced(o){ return !!o && (!o._dirty || !!o._everSynced); }
 
     function pullTable(table){
       var since = S.meta['since_' + table] || 0;
-      return apiFetch('/api/sync/pull?table=' + encodeURIComponent(table) + '&since=' + encodeURIComponent(since))
-        .then(function(r){ return r.ok ? r.json() : null; })
-        .then(function(j){
-          if (!j) return null;
-          var rows = j.rows || j.data || (Array.isArray(j) ? j : []);
-          /* 服务器的 pull 一次返回全部表（每行带 table 标记），不按请求的表过滤；
-             必须在客户端按表筛，否则客户会混进订单列表、仓库会话会混进库存计算。
-             没有 table 标记的行照旧放行（兼容旧响应）。 */
-          rows = rows.filter(function(row){ return !row || !row.table || row.table === table; });
-          var epoch = 0;
-          if (j.clear_epochs) epoch = num(j.clear_epochs.bulk || j.clear_epochs.bulk_orders);
-          if (j.clear_epoch_bulk) epoch = num(j.clear_epoch_bulk);
-          /* maxTs = 这批数据里最大的 updated_at，拉成功后拿它推进游标，下次只拉新增/变更，
-             不再每次整表全量拉（慢网下订单越积越多会越来越卡） */
-          var maxTs = 0;
-          rows.forEach(function(row){ var t = num(row.updated_at) || num((row.data || {}).updated_at); if (t > maxTs) maxTs = t; });
-          return { rows: rows, epoch: epoch, epochs: j.clear_epochs || {}, maxTs: maxTs };
-        }).catch(function(){ return null; });
+      /* 服务器 pull 每页最多 1000 行，截断时回 has_more=true + server_time
+         （本页最后一行的 updated_at）。顺着 server_time 续拉，最多 5 页，
+         否则变更超过 1000 行时后面的数据要等下次打开页面才拉得到。
+         中途某一页失败时，已拉到的页照常合并，游标只推进到已拉到的位置 */
+      var acc = { byId: {}, order: [], epoch: 0, epochs: {}, maxTs: 0, pages: 0 };
+      function absorb(j){
+        var rows = j.rows || j.data || (Array.isArray(j) ? j : []);
+        if (acc.pages === 0) {
+          if (j.clear_epochs) acc.epoch = num(j.clear_epochs.bulk || j.clear_epochs.bulk_orders);
+          if (j.clear_epoch_bulk) acc.epoch = num(j.clear_epoch_bulk);
+          acc.epochs = j.clear_epochs || {};
+        }
+        acc.pages++;
+        /* 服务器的 pull 一次返回全部表（每行带 table 标记），不按请求的表过滤；
+           必须在客户端按表筛，否则客户会混进订单列表、仓库会话会混进库存计算。
+           没有 table 标记的行照旧放行（兼容旧响应）。 */
+        rows.filter(function(row){ return !row || !row.table || row.table === table; })
+          .forEach(function(row){
+            var id = row.id || (row.data && row.data.id); if (!id) return;
+            if (!(id in acc.byId)) acc.order.push(id);
+            acc.byId[id] = row;
+            var t = num(row.updated_at) || num((row.data || {}).updated_at);
+            if (t > acc.maxTs) acc.maxTs = t;
+          });
+      }
+      function finish(){ return { rows: acc.order.map(function(id){ return acc.byId[id]; }), epoch: acc.epoch, epochs: acc.epochs, maxTs: acc.maxTs }; }
+      function step(curSince){
+        return apiFetch('/api/sync/pull?table=' + encodeURIComponent(table) + '&since=' + encodeURIComponent(curSince))
+          .then(function(r){ return r.ok ? r.json() : null; })
+          .then(function(j){
+            if (!j) return acc.pages ? finish() : null;
+            absorb(j);
+            if (j.has_more && acc.pages < 5) {
+              var next = num(j.server_time);
+              if (next > curSince) return step(next);
+            }
+            return finish();
+          })
+          .catch(function(){ return acc.pages ? finish() : null; });
+      }
+      return step(since);
     }
     function epochOf(res, keys){
       var e = res.epochs || {};
@@ -684,6 +739,7 @@
           if (byId[id] != null) { list.splice(byId[id], 1); byId = {}; list.forEach(function(r, i){ byId[r.id] = i; }); }
           return;
         }
+        rec._everSynced = true;   /* 能从服务器拉到的，一定已经在服务器上 */
         if (byId[id] != null) { if (!list[byId[id]]._dirty) { rec._dirty = false; list[byId[id]] = rec; } }
         else { rec._dirty = false; byId[id] = list.length; list.push(rec); }
       });
@@ -817,6 +873,7 @@
       jobs.push(fetchConfig());
       jobs.push(fetchRequests());
       jobs.push(fetchEditRequests());
+      jobs.push(fetchDeleteRequests());
       return Promise.all(jobs).then(function(){
         /* 有任何一张表拉失败就如实说失败：不更新「上次拉取」时间，也不弹成功提示，
            免得用户以为数据是最新的（之前失败也报已拉取最新数据） */
@@ -966,6 +1023,7 @@
     function pendingApprovalCount(){
       var n = S.serverRequests ? S.serverRequests.length : 0;
       (S.editRequests || []).forEach(function(r){ if (editReqStatus(r) === 'pending') n++; });
+      (S.deleteRequests || []).forEach(function(r){ if (editReqStatus(r) === 'pending') n++; });
       return n;
     }
     function homeHTML(){
@@ -976,8 +1034,8 @@
         h += '<button class="entry" id="eNew"><span class="t">新客户下单 <span class="arr">›</span></span><span class="d">New Customer Order — 第一次下单的客户，下单后自动存入客户名单</span></button>';
         h += '<button class="entry" id="eOld"><span class="t">老客户下单 <span class="arr">›</span></span><span class="d">Existing Customer — 按电话/名字搜到客户，自动带出信息和历史订单</span></button>';
       }
-      h += '<button class="entry" id="eList"><span class="t">查订单 <span class="arr">›</span></span><span class="d">Search Orders — 按客户 / 电话 / 单号查，点开可补用量、传纸样、改状态、编辑订单</span></button>';
-      if (p.approve) h += '<button class="entry" id="eAppr"><span class="t">待审批 ' + (ap ? '<span class="badge">' + ap + '</span>' : '') + ' <span class="arr">›</span></span><span class="d">Approvals — 文员提交的订单状态变更和订单修改申请</span></button>';
+      h += '<button class="entry" id="eList"><span class="t">查订单 <span class="arr">›</span></span><span class="d">Search Orders — 按客户 / 电话 / 单号查，点开可补用量、传纸样、改状态、编辑订单、申请删除</span></button>';
+      if (p.approve) h += '<button class="entry" id="eAppr"><span class="t">待审批 ' + (ap ? '<span class="badge">' + ap + '</span>' : '') + ' <span class="arr">›</span></span><span class="d">Approvals — 文员提交的订单状态变更、订单修改和删除申请</span></button>';
       h += '</div>';
       var recent = S.orders.slice().sort(function(a, b){ return (b.created_at||0) - (a.created_at||0); }).slice(0, 5);
       if (recent.length) {
@@ -992,7 +1050,8 @@
       return '<button type="button" class="order-row" onclick="go(\'detail\',\'' + o.id + '\')">' +
         '<span class="r1"><span class="no">' + esc(o.order_no) + '</span><span class="cust">' + esc(o.customer_name) + '</span>' +
         '<span class="status ' + o.status + '">' + st.zh + ' ' + st.en + '</span>' + (o._dirty ? '<span class="muted">· 待上传</span>' : '') +
-        (pendingEditFor(o.id) ? '<span class="status pending">修改待审批 Edit pending</span>' : '') + '</span>' +
+        (pendingEditFor(o.id) ? '<span class="status pending">修改待审批 Edit pending</span>' : '') +
+        (pendingDeleteFor(o.id) ? '<span class="status pending">删除待审批 Delete pending</span>' : '') + '</span>' +
         '<span class="r2"><span>' + esc(o.company || '') + '</span><span>' + esc(o.phone || '') + '</span>' +
         '<span>共 ' + orderQty(o) + ' 件 · ' + c.sym + fmtMoney(orderTotal(o)) + '</span>' +
         '<span>交货 Delivery ' + esc(o.delivery_date || '—') + '</span></span></button>';
@@ -1379,6 +1438,22 @@
       (S.editRequests || []).forEach(function(r){ if (r && (r.order_id === orderId || r.orderId === orderId) && editReqStatus(r) === 'pending') found = r; });
       return found;
     }
+    /* 申请删除后批准前订单保持原样；批准后服务器把行变墓碑，
+       下一次拉取 mergeRows 会把它从本机列表移除（已有处理，含未上传标记的行） */
+    function fetchDeleteRequests(){
+      if (!S.session) return Promise.resolve();
+      return apiFetch('/api/bulk/delete-requests').then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(j){ if (j) S.deleteRequests = j.requests || j.rows || (Array.isArray(j) ? j : []); })
+        .catch(function(){});
+    }
+    function pendingDeleteFor(orderId){
+      var found = null;
+      (S.deleteRequests || []).forEach(function(r){ if (r && (r.row_id === orderId || r.order_id === orderId) && editReqStatus(r) === 'pending') found = r; });
+      return found;
+    }
+    /* 申请人显示名：服务器三个申请接口都回 requested_by_name（姓名），
+       requested_by 是账号 UUID，不能直接显示给用户看 */
+    function requesterName(r){ return (r && (r.requested_by_name || r.by || r.requested_by)) || ''; }
 
     /* ============================== orders list ============================== */
     var listQuery = '', listStatus = '';
@@ -1414,7 +1489,11 @@
         (p.export ? '<button class="btn primary" onclick="go(\'sheet\',\'' + o.id + '\')">排产单 Production sheet</button>' : '') + '</div>';
       var pe = pendingEditFor(o.id);
       if (pe) h += '<div class="banner warn"><b>修改待审批 Edit pending approval</b><br>' + esc(pe.changes_summary || pe.summary || '订单内容修改 Edit requested') +
-        '<br><span class="en">申请人 Requested by ' + esc(pe.by || pe.requested_by || '') + ' · 批准前订单保持原样 — the order stays unchanged until approved.</span></div>';
+        '<br><span class="en">申请人 Requested by ' + esc(requesterName(pe)) + ' · 批准前订单保持原样 — the order stays unchanged until approved.</span></div>';
+      var pd = pendingDeleteFor(o.id);
+      if (pd) h += '<div class="banner err"><b>删除待审批 Delete pending approval</b>' +
+        (pd.reason ? '<br>删除原因 Reason：' + esc(pd.reason) : '') +
+        '<br><span class="en">申请人 Requested by ' + esc(requesterName(pd)) + ' · 批准后订单才会删除 — the order is deleted only after approval.</span></div>';
       h += '<div class="card"><div class="kv">' +
         kv('客户 Customer', esc(o.customer_name)) + kv('公司 Company', esc(o.company || '—')) + kv('电话 Phone', esc(o.phone || '—')) +
         kv('状态 Status', '<span class="status ' + o.status + '">' + st.zh + ' ' + st.en + '</span>') +
@@ -1423,9 +1502,12 @@
         kv('总件数 Total qty', orderQty(o) + ' 件') + kv('总金额 Total', c.sym + fmtMoney(orderTotal(o))) +
         kv('订金 Deposit', c.sym + fmtMoney(o.deposit)) + kv('尾款 Balance', c.sym + fmtMoney(orderBalance(o))) +
         '</div>';
-      /* status change */
-      h += '<hr class="divider"><div class="field"><label>改状态 Change status' + (p.approve ? '' : ' <span class="en">（你没有直接改状态的权限，提交后由负责人审批）</span>') + '</label><div class="radio-row">' +
-        STATUSES.map(function(s){ return '<button class="btn small" data-chstatus="' + s.code + '" ' + (o.status === s.code ? 'disabled style="opacity:.45"' : '') + '>' + s.zh + ' ' + s.en + '</button>'; }).join('') + '</div></div>';
+      /* status change：服务器要求 bulk.edit 才能改状态或提交状态审批，
+         只有 view 权限的账号点了必然被拒，所以不显示这排按钮 */
+      if (p.edit || p.approve) {
+        h += '<hr class="divider"><div class="field"><label>改状态 Change status' + (p.approve ? '' : ' <span class="en">（你没有直接改状态的权限，提交后由负责人审批）</span>') + '</label><div class="radio-row">' +
+          STATUSES.map(function(s){ return '<button class="btn small" data-chstatus="' + s.code + '" ' + (o.status === s.code ? 'disabled style="opacity:.45"' : '') + '>' + s.zh + ' ' + s.en + '</button>'; }).join('') + '</div></div>';
+      }
       h += '</div>';
       /* items */
       (o.items || []).forEach(function(it, ii){ h += detailItemHTML(o, it, ii, p); });
@@ -1434,7 +1516,21 @@
         '<div class="file-list">' + ((o.patterns || []).length ? o.patterns.map(fileRowHTML).join('') : '<span class="muted">还没有纸样 No patterns yet</span>') + '</div>' +
         (p.edit ? '<div style="margin-top:10px"><input type="file" id="patternFile" multiple accept="image/*,.pdf,.doc,.docx,.zip,.ai,.cdr"><p class="muted">选文件后立即上传保存（单个 ≤10MB）。</p></div>' : '') +
         '</div>';
-      h += '<p class="muted">删除订单走工作台管理员审批，本站没有删除按钮。Deletion needs admin approval in the Workbench.</p>';
+      /* delete order：删除也要审批，和编辑一致——谁提交都先走申请，
+         有 bulk.approve 的人（含提交人自己）再到「待审批」页或工作台批准，不绕过。
+         还没上传到服务器的单不在服务器上，直接删本机即可 */
+      h += '<div class="card"><h2>删除订单 <small>Delete order</small></h2>';
+      if (pd) {
+        h += '<p class="muted">删除申请已提交，批准后订单才会删除。A delete request is pending — the order is deleted only after approval.</p>';
+      } else if (p.edit || p.create) {
+        h += '<p class="muted">' + (orderSynced(o)
+          ? '提交删除申请后，要老板 / 文员主管 / 管理员任意一人批准，订单才会删除；批准前订单保持原样。Deleting needs approval — the order stays unchanged until a boss / senior clerk / admin approves.'
+          : '这单还没上传到服务器，服务器上没有这张单，删除只删本机这一份，不需要审批。This order was never uploaded, so deleting removes only this device\'s copy — no approval needed.') + '</p>' +
+          '<button class="btn danger" id="btnDeleteOrder" type="button">删除订单 Delete order</button>';
+      } else {
+        h += '<p class="muted">当前账号没有删除订单的权限。Your account cannot delete orders.</p>';
+      }
+      h += '</div>';
       return h;
     }
     function kv(k, v){ return '<div><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div></div>'; }
@@ -1510,6 +1606,8 @@
           toast('用量已保存，预留已更新 Usage saved');
         };
       });
+      var dbo = document.getElementById('btnDeleteOrder');
+      if (dbo) dbo.onclick = function(){ showDeleteDialog(o); };
       var pf = document.getElementById('patternFile');
       if (pf) pf.onchange = function(){
         var files = Array.prototype.slice.call(pf.files || []); if (!files.length) return;
@@ -1529,6 +1627,56 @@
       });
     }
 
+    /* ============================== delete order & delete approvals ==============================
+       POST /api/delete-requests {table:'bulk_orders', row_id, reason} 提交申请；
+       重复提交服务器回 400 request_pending；批准/驳回走
+       POST /api/bulk/delete-requests/:id/approve|reject（bulk.approve 权限，
+       和状态审批同一个页面处理），或在工作台管理员审批里处理 */
+    function showDeleteDialog(o){
+      var dlg = document.getElementById('dlg'); var box = document.getElementById('dlgIn');
+      var synced = orderSynced(o);
+      box.innerHTML = '<h3>删除订单 Delete order</h3>' +
+        '<p style="line-height:1.7">订单 <b>' + esc(o.order_no) + '</b> · ' + esc(o.customer_name) + '<br>' +
+        (synced
+          ? '删除要审批：提交申请后，老板 / 文员主管 / 管理员批准了才会真正删除，批准前订单保持原样。<br><span class="en">Approval required — the order is deleted only after a boss / senior clerk / admin approves it.</span>'
+          : '这单还没上传到服务器，删除只会删掉本机这一份，不需要审批，删了不能恢复。<br><span class="en">This order was never uploaded — deleting removes only this device\'s copy and cannot be undone.</span>') + '</p>' +
+        (synced ? '<div class="field"><label>删除原因 Reason <span class="en">（可选 Optional）</span></label><textarea id="delReason" maxlength="500" placeholder="例：客户取消订单 Cancelled by customer"></textarea></div>' : '') +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><button class="btn danger" id="delOk">' + (synced ? '提交删除申请 Submit request' : '直接删除 Delete now') + '</button><button class="btn" id="delNo">取消 Cancel</button></div>';
+      document.getElementById('delNo').onclick = function(){ try { dlg.close(); } catch(e){} };
+      document.getElementById('delOk').onclick = function(){
+        var reason = '';
+        var ta = document.getElementById('delReason'); if (ta) reason = ta.value.trim().slice(0, 500);
+        try { dlg.close(); } catch(e){}
+        submitDeleteOrder(o, reason);
+      };
+      if (dlg.showModal) dlg.showModal();
+    }
+    function submitDeleteOrder(o, reason){
+      if (!orderSynced(o)) {
+        S.orders = S.orders.filter(function(x){ return x.id !== o.id; });
+        saveOrders(); renderSyncbar();
+        toast('已从本机删除：这单还没上传到服务器，不需要审批 Deleted from this device — it was never uploaded, so no approval was needed');
+        go('orders');
+        return;
+      }
+      apiFetch('/api/delete-requests', { method:'POST', body: JSON.stringify({ table:'bulk_orders', row_id: o.id, reason: reason || '' }) })
+        .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok:r.ok, status:r.status, j:j }; }); })
+        .then(function(res){
+          if (res.ok) {
+            toast('已提交删除申请，批准后订单才会删除 Submitted — the order is deleted only after approval' + (can('approve') ? '；你有审批权限，可到「待审批」页批准 You can approve it on the Approvals page' : ''));
+            fetchDeleteRequests().then(function(){ render(); });
+            return;
+          }
+          var j = res.j || {};
+          if (j.error === 'request_pending') { toast('这个订单已有一笔删除申请在等审批 A delete request for this order is already pending'); fetchDeleteRequests().then(function(){ render(); }); return; }
+          if (res.status === 404) { toast('服务器上没有这单，可能已被删除：点「刷新拉取」确认 Not on the server — tap Refresh to confirm'); return; }
+          if (res.status === 429) { toast('删除申请提交太频繁，请稍后再试 Too many delete requests — try again later'); return; }
+          var why = j.detail || j.error || '';
+          toast(why ? ('提交失败：' + why + ' Submit failed') : '提交失败，请检查网络后重试 Submit failed');
+        })
+        .catch(function(){ toast('提交失败，请检查网络后重试 Submit failed'); });
+    }
+
     /* ============================== status change & approvals ============================== */
     function changeStatus(o, status){
       if (o.status === status) return;
@@ -1546,10 +1694,23 @@
       }
       if (S.session) {
         apiFetch('/api/bulk/' + encodeURIComponent(o.id) + '/status', { method:'POST', body: JSON.stringify({ status: status }) })
-          .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok:r.ok, j:j }; }); })
+          .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok:r.ok, status:r.status, j:j }; }); })
           .then(function(res){
-            if (!res.ok) { toast('改状态失败 Failed'); return; }
-            if (res.j && (res.j.pending || res.j.request_id || res.j.state === 'pending')) { toast('已提交审批，等负责人批准 Submitted for approval'); fetchRequests().then(render); return; }
+            if (!res.ok) {
+              /* 把服务器的真实原因说清楚：409 已有待审批、403 缺 bulk.edit 等 */
+              var j0 = res.j || {}; var why0 = j0.detail || j0.error || '';
+              toast(why0 ? ('改状态失败：' + why0 + ' Failed') : '改状态失败 Failed');
+              return;
+            }
+            /* 服务器的约定：有 approve 权限回 {applied:true} 直接生效；
+               普通文员回 201 {applied:false, request:{…}}，只是提交了审批，
+               订单状态还没变——旧代码按 pending/request_id 字段判断（服务器
+               根本不回这些字段），会误报「状态已改为」并把本机状态改掉 */
+            if (res.j && res.j.applied === false) {
+              toast('已提交审批，等负责人批准 Submitted for approval');
+              fetchRequests().then(function(){ render(); });
+              return;
+            }
             o.status = status; o.updated_at = Date.now(); saveOrders(); render(); toast('状态已改为 ' + statusObj(status).zh);
           })
           .catch(function(){ toast('改状态失败，请检查网络 Failed'); });
@@ -1563,23 +1724,33 @@
         .catch(function(){});
     }
     function approvalsHTML(){
-      var h = '<div class="view-head">' + backBtn('home','返回 Back') + '<h1>待审批<small>APPROVALS — 订单状态变更与订单修改申请</small></h1></div>';
+      var h = '<div class="view-head">' + backBtn('home','返回 Back') + '<h1>待审批<small>APPROVALS — 订单状态变更、订单修改与删除申请</small></h1></div>';
       var list = S.serverRequests || [];
       var erList = (S.editRequests || []).filter(function(r){ return editReqStatus(r) === 'pending'; });
-      if (!list.length && !erList.length) h += '<div class="empty">没有待审批的申请。No pending requests.</div>';
+      var drList = (S.deleteRequests || []).filter(function(r){ return editReqStatus(r) === 'pending'; });
+      if (!list.length && !erList.length && !drList.length) h += '<div class="empty">没有待审批的申请。No pending requests.</div>';
       list.forEach(function(r){
         var o = findOrder(r.order_id);
         h += '<div class="req-row"><b>' + esc(r.order_no || (o ? o.order_no : '')) + '</b> · ' + esc(o ? o.customer_name : '') +
           '<br>状态从 <b>' + statusObj(r.from_status).zh + '</b> 改为 <b>' + statusObj(r.to_status).zh + '</b>' +
-          '<br><span class="muted">申请人 Requested by ' + esc(r.by || r.requested_by || '') + ' · ' + (r.created_at ? new Date(r.created_at).toLocaleString() : '') + '</span>' +
+          '<br><span class="muted">申请人 Requested by ' + esc(requesterName(r)) + ' · ' + (r.created_at ? new Date(r.created_at).toLocaleString() : '') + '</span>' +
           '<div class="acts"><button class="btn primary small" data-approve="' + r.id + '">批准 Approve</button><button class="btn danger small" data-reject="' + r.id + '">驳回 Reject</button>' +
+          (o ? '<button class="btn small" onclick="go(\'detail\',\'' + o.id + '\')">看订单 View</button>' : '') + '</div></div>';
+      });
+      drList.forEach(function(r){
+        var o = findOrder(r.row_id);
+        var sm = r.order_summary || {};
+        h += '<div class="req-row"><b>' + esc(r.order_no || (o ? o.order_no : '')) + '</b> · ' + esc(o ? o.customer_name : (sm.customer_name || '')) +
+          '<br>申请<b>删除订单</b> Delete order' + (r.reason ? '：' + esc(r.reason) : '') +
+          '<br><span class="muted">申请人 Requested by ' + esc(requesterName(r)) + ' · ' + (r.created_at ? new Date(r.created_at).toLocaleString() : '') + ' · 批准后订单立即删除，列表刷新后消失</span>' +
+          '<div class="acts"><button class="btn primary small" data-del-approve="' + r.id + '">批准删除 Approve delete</button><button class="btn danger small" data-del-reject="' + r.id + '">驳回 Reject</button>' +
           (o ? '<button class="btn small" onclick="go(\'detail\',\'' + o.id + '\')">看订单 View</button>' : '') + '</div></div>';
       });
       erList.forEach(function(r){
         var o = findOrder(r.order_id);
         h += '<div class="req-row"><b>' + esc(r.order_no || (o ? o.order_no : '')) + '</b> · ' + esc(o ? o.customer_name : (r.customer_name || '')) +
           '<br>申请修改订单内容 Edit order：<b>' + esc(r.changes_summary || r.summary || '') + '</b>' +
-          '<br><span class="muted">申请人 Requested by ' + esc(r.by || r.requested_by || '') + ' · ' + (r.created_at ? new Date(r.created_at).toLocaleString() : '') + '</span>' +
+          '<br><span class="muted">申请人 Requested by ' + esc(requesterName(r)) + ' · ' + (r.created_at ? new Date(r.created_at).toLocaleString() : '') + '</span>' +
           '<div class="acts">' + (o ? '<button class="btn small" onclick="go(\'detail\',\'' + o.id + '\')">看订单 View</button>' : '') + '</div>' +
           '<div class="muted" style="margin-top:6px">订单修改的批准 / 驳回在工作台「设置 · 审批」里处理。Order edits are approved or rejected in the Workbench Settings approvals.</div></div>';
       });
@@ -1593,6 +1764,19 @@
       }
       Array.prototype.forEach.call(document.querySelectorAll('[data-approve]'), function(b){ b.onclick = function(){ act(b.getAttribute('data-approve'), true); }; });
       Array.prototype.forEach.call(document.querySelectorAll('[data-reject]'), function(b){ b.onclick = function(){ act(b.getAttribute('data-reject'), false); }; });
+      function actDelete(id, ok){
+        apiFetch('/api/bulk/delete-requests/' + encodeURIComponent(id) + (ok ? '/approve' : '/reject'), { method:'POST', body:'{}' })
+          .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok:r.ok, j:j }; }); })
+          .then(function(res){
+            if (!res.ok) { var j = res.j || {}; var why = j.detail || j.error || ''; toast(why ? ('操作失败：' + why + ' Failed') : '操作失败 Failed'); return; }
+            toast(ok ? '已批准删除，订单已删除 Delete approved' : '已驳回 Rejected');
+            /* 批准后订单在服务器已变墓碑，拉取一次让它从本机列表消失 */
+            fetchDeleteRequests().then(function(){ return pullAll(false); });
+          })
+          .catch(function(){ toast('操作失败 Failed'); });
+      }
+      Array.prototype.forEach.call(document.querySelectorAll('[data-del-approve]'), function(b){ b.onclick = function(){ actDelete(b.getAttribute('data-del-approve'), true); }; });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-del-reject]'), function(b){ b.onclick = function(){ actDelete(b.getAttribute('data-del-reject'), false); }; });
     }
 
     /* ============================== production sheet 排产单 ============================== */
@@ -1631,6 +1815,7 @@
     function sheetPageHTML(id){
       var o = findOrder(id);
       if (!o) return '<div class="empty">订单不存在</div>';
+      if (!can('export')) return '<div class="view-head">' + backBtn('orders','返回订单列表 Orders') + '</div><div class="banner err"><b>当前账号没有导出排产单的权限。</b><br>Your account has no Bulk Orders export permission.</div>';
       return '<div class="view-head"><button class="btn" onclick="go(\'detail\',\'' + o.id + '\')">← 返回订单 Back</button><h1>排产单<small>PRODUCTION SHEET</small></h1><span class="spacer"></span>' +
         '<button class="btn primary" id="dlSheet">⬇ 导出排产单 Export</button></div>' +
         '<div class="sheet">' + sheetHTML(o) + '</div>' +
@@ -1661,7 +1846,7 @@
         });
         return;
       }
-      if (S.session) { render(); pullAll(false); fetchNotifications(); return; }   /* 打开页面自动拉取 + 拉一次通知角标 */
+      if (S.session) { render(); refreshSession().then(function(){ if (S.session) { pullAll(false); fetchNotifications(); } }); return; }   /* 先刷新账号权限，再自动拉取 + 拉一次通知角标 */
       render();   /* 未登录：render 只显示 logo+站名跳转页并跳工作台登录 */
     })();
     </script>
