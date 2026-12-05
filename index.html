@@ -614,14 +614,26 @@
       S.orders.forEach(function(o){ if (o._dirty) rows.push({ table:'bulk_orders', id:o.id, data:stripDirty(o), updated_at:o.updated_at }); });
       S.customers.forEach(function(c){ if (c._dirty) rows.push({ table:'customers', id:c.id, data:stripDirty(c), updated_at:c.updated_at }); });
       if (!rows.length) { toast('没有待上传的数据 Nothing to upload'); renderSyncbar(); return; }
-      apiFetch('/api/sync/push', { method:'POST', body: JSON.stringify({ rows: rows }) })
-        .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok:r.ok, j:j }; }); })
+      /* 服务器 /api/sync/push 只认 changes 字段（仓储/采购/西装三站都是这个格式）；
+         之前误发 rows，服务器一律回 400，页面却只提示「检查网络」，拉取正常、上传永远失败。 */
+      apiFetch('/api/sync/push', { method:'POST', body: JSON.stringify({ changes: rows }) })
+        .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok:r.ok, status:r.status, j:j }; }); })
         .then(function(res){
-          if (!res.ok) { toast('上传失败，请检查网络后重试 Upload failed'); return; }
-          var skipped = (res.j && res.j.skipped_deleted) || [];
+          if (!res.ok) {
+            /* 服务器拒绝时把真实原因说清楚，别一律赖网络：401 登录过期、403 缺权限、409 数据冲突 */
+            var j = res.j || {};
+            var why = '';
+            if (res.status === 401) why = '登录已过期，请回工作台重新登录 Login expired — sign in again from the Hub';
+            else if (j.detail) why = String(j.detail);
+            else if (j.error) why = String(j.error);
+            toast(why ? ('上传失败：' + why + ' Upload failed') : '上传失败，请检查网络后重试 Upload failed');
+            return;
+          }
+          /* skipped_deleted 是 [{table, id}] 对象数组，不是 id 数组，按 id 比对 */
+          var skippedIds = ((res.j && res.j.skipped_deleted) || []).map(function(s){ return (s && typeof s === 'object') ? s.id : s; });
           rows.forEach(function(row){
             var list = row.table === 'bulk_orders' ? S.orders : S.customers;
-            list.forEach(function(rec){ if (rec.id === row.id && skipped.indexOf(row.id) < 0) rec._dirty = false; });
+            list.forEach(function(rec){ if (rec.id === row.id && skippedIds.indexOf(row.id) < 0) rec._dirty = false; });
           });
           saveOrders(); saveCustomers(); renderSyncbar();
           toast('上传完成 Uploaded');
@@ -638,6 +650,10 @@
         .then(function(j){
           if (!j) return null;
           var rows = j.rows || j.data || (Array.isArray(j) ? j : []);
+          /* 服务器的 pull 一次返回全部表（每行带 table 标记），不按请求的表过滤；
+             必须在客户端按表筛，否则客户会混进订单列表、仓库会话会混进库存计算。
+             没有 table 标记的行照旧放行（兼容旧响应）。 */
+          rows = rows.filter(function(row){ return !row || !row.table || row.table === table; });
           var epoch = 0;
           if (j.clear_epochs) epoch = num(j.clear_epochs.bulk || j.clear_epochs.bulk_orders);
           if (j.clear_epoch_bulk) epoch = num(j.clear_epoch_bulk);
