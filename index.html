@@ -306,6 +306,7 @@
         </a>
         <div class="top-actions">
           <span class="who" id="whoChip">未登录 <b>Not logged in</b></span>
+          <button class="hub-link" id="btnLogout" type="button" style="display:none"><span class="hub-txt"><span>退出登录</span><span class="hub-en">Log out</span></span></button>
         </div>
       </div>
     </header>
@@ -390,6 +391,30 @@
       var el = document.getElementById('whoChip');
       if (S.session && S.session.user) el.innerHTML = '登录账号 Logged in · <b>' + esc(S.session.user.username || '') + '</b>';
       else el.innerHTML = '未登录 <b>Not logged in</b>';
+      var lo = document.getElementById('btnLogout');
+      if (lo) { lo.style.display = S.session ? '' : 'none'; lo.onclick = doLogout; }
+    }
+
+    /* 退出登录：清掉会话和本机缓存的业务数据，换人用同一台手机也看不到上一个人的订单 */
+    function doLogout(){
+      var n = dirtyCount();
+      if (n > 0) {
+        showConfirm('退出登录 Log out', '还有 ' + n + ' 条数据没上传服务器，退出会清掉本机缓存，这些没上传的数据会丢失。先点「一键上传」再退出最稳妥。确定要退出吗？<br><span class="en">' + n + ' record(s) have not been uploaded yet. Logging out clears this device\'s cache and they will be lost.</span>', '还是退出 Log out anyway', finishLogout);
+        return;
+      }
+      finishLogout();
+    }
+    function finishLogout(){
+      S.session = null; S.serverRequests = null; saveSession(); wipeLocalBusiness();
+      location.replace(HUB);
+    }
+    function showConfirm(title, msgHTML, okLabel, onOk){
+      var dlg = document.getElementById('dlg'); var box = document.getElementById('dlgIn');
+      box.innerHTML = '<h3>' + esc(title) + '</h3><p style="line-height:1.7">' + msgHTML + '</p>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px"><button class="btn danger" id="cfOk">' + esc(okLabel) + '</button><button class="btn" id="cfNo">取消 Cancel</button></div>';
+      document.getElementById('cfOk').onclick = function(){ try { dlg.close(); } catch(e){} onOk(); };
+      document.getElementById('cfNo').onclick = function(){ try { dlg.close(); } catch(e){} };
+      if (dlg.showModal) dlg.showModal();
     }
 
     /* ============================== sync layer ============================== */
@@ -497,22 +522,70 @@
       }
     }
     function computeStock(sessions){
-      /* 与仓储站同一累计口径：入库类会话累加、出库（stockout）扣减，按货号汇总最新剩余 */
-      var map = {};
-      sessions.forEach(function(row){
-        var d = row.data || row; if (!d || row.deleted === 1) return;
-        var sign = (d.source === 'stockout' || d.type === 'stockout' || d.kind === 'stockout') ? -1 : 1;
-        var items = d.rows || d.items || d.goods || [];
-        items.forEach(function(it){
-          var code = it.code || it.goods_code || it.sku || ''; var name = it.name || it.goods_name || '';
-          var key = code || name; if (!key) return;
-          if (!map[key]) map[key] = { code: code, name: name, unit: it.unit || '', category: it.category || it.kind_name || it.type || '', qty: 0 };
-          map[key].qty += sign * num(it.qty != null ? it.qty : it.quantity);
-          if (it.name) map[key].name = it.name; if (it.unit) map[key].unit = it.unit;
-          if (it.category || it.kind_name) map[key].category = it.category || it.kind_name;
+      /* 与仓储站货物查询同一口径（仓储站 lookupRows），不能把所有会话简单相加：
+         会话按时间从旧到新重放——盘点/导入/归档/当前表等整表会话是「设定」数量
+         （最新一次盘点为准，同一张表内同种货先合并）；入库记录（source=stockin）
+         在已有数量上累加；出库（stockout）扣减。一张盘点表里的货后来被入库
+         记录提走时，只按入库记录算，盘点和入库不能各算一遍（否则 100 会变 200）。
+         数量字段以仓储站的 value 为准；货按参数归组（同种货可能有新旧两个货号），
+         显示最新货号。 */
+      var byId = {};
+      (sessions || []).forEach(function(row){
+        if (!row) return;
+        var d = row.data || row; if (!d || row.deleted === 1 || row.deleted === true) return;
+        var id = row.id || d.id; if (!id) return;
+        var ts = num(d.at) || num(row.updated_at) || num(d.updated_at) || (d.date ? (Date.parse(d.date) || 0) : 0);
+        if (!byId[id] || ts >= byId[id].ts) byId[id] = { d: d, ts: ts };
+      });
+      var list = Object.keys(byId).map(function(k){ return byId[k]; }).sort(function(a, b){ return a.ts - b.ts; });
+      function itemQtyOf(it){ var v = it.value != null ? it.value : (it.qty != null ? it.qty : it.quantity); var n = parseFloat(v); return isNaN(n) ? null : n; }
+      function catOf(d, it){ var cats = d.categories || []; for (var i = 0; i < cats.length; i++) if (cats[i] && cats[i].id === it.catId) return cats[i]; return null; }
+      function subOf(cat, it){ if (cat && cat.subs) for (var j = 0; j < cat.subs.length; j++) if (cat.subs[j] && cat.subs[j].id === it.subId) return cat.subs[j]; return null; }
+      function nmOf(x){ return x ? (x.zh || x.name || x.en || '') : ''; }
+      function keyOf(d, it){
+        var cat = catOf(d, it), sub = subOf(cat, it);
+        function nrm(s){ return String(s == null ? '' : s).trim().toLowerCase(); }
+        if (cat && cat.kind === 'fabric') return ['fabric', nrm(nmOf(sub)), nrm(it.color), nrm(it.composition), nrm(it.gsm), nrm(it.count), nrm(it.density), nrm(it.warp), nrm(it.weft), nrm(it.width), nrm(it.name), it.ownership || ''].join('|');
+        return ['std', cat ? (cat.code || it.catId || '') : (it.catId || ''), nrm(nmOf(sub)), nrm(it.color), nrm(it.size), nrm(it.name), it.ownership || ''].join('|');
+      }
+      /* 入库记录提走的盘点行只按入库记录算 */
+      var stockInPos = {};
+      list.forEach(function(s, pos){
+        if (s.d.source !== 'stockin') return;
+        (s.d.items || s.d.rows || s.d.goods || []).forEach(function(it){ if (it && it.id && (stockInPos[it.id] == null || pos > stockInPos[it.id])) stockInPos[it.id] = pos; });
+      });
+      var groups = {}, order = [];
+      list.forEach(function(s, pos){
+        var d = s.d;
+        var src = d.source || d.type || d.kind || '';
+        var isIn = src === 'stockin', isOut = src === 'stockout';
+        var per = {};
+        (d.items || d.rows || d.goods || []).forEach(function(it){
+          if (!it) return;
+          if (!isIn && !isOut && it.id && stockInPos[it.id] != null && stockInPos[it.id] > pos) return; /* 这行货已由后面的入库记录接管 */
+          var key = keyOf(d, it);
+          var ps = per[key];
+          if (!ps) ps = per[key] = { qty: null, it: it, d: d };
+          var q = itemQtyOf(it);
+          if (q !== null) ps.qty = (ps.qty === null ? 0 : ps.qty) + q;
+          ps.it = it; ps.d = d;
+        });
+        Object.keys(per).forEach(function(key){
+          var ps = per[key];
+          var g = groups[key];
+          if (!g) { g = groups[key] = { qty: null, it: null, d: null }; order.push(key); }
+          if (isIn) { if (ps.qty !== null) g.qty = (g.qty === null ? 0 : g.qty) + ps.qty; g.it = ps.it; g.d = ps.d; }
+          else if (isOut) { if (ps.qty !== null) g.qty = (g.qty === null ? 0 : g.qty) - ps.qty; if (!g.it) { g.it = ps.it; g.d = ps.d; } }
+          else { g.qty = ps.qty; g.it = ps.it; g.d = ps.d; }
         });
       });
-      S.stock = Object.keys(map).map(function(k){ return map[k]; }).filter(function(x){ return x.name || x.code; });
+      S.stock = order.map(function(key){
+        var g = groups[key]; var it = g.it || {}; var d = g.d || {};
+        var cat = catOf(d, it), sub = subOf(cat, it);
+        var nameParts = []; if (nmOf(sub)) nameParts.push(nmOf(sub)); if (it.name) nameParts.push(it.name);
+        var catName = it.category || it.kind_name || it.type || (cat ? ((cat.kind === 'fabric' && nmOf(cat).indexOf('布') < 0 ? '布料 ' : '') + nmOf(cat)) : '');
+        return { code: it.code || '', name: nameParts.join(' · '), unit: it.unit || '', category: catName, qty: g.qty === null ? 0 : g.qty };
+      }).filter(function(x){ return x.name || x.code; });
       saveStock();
     }
     function pullAll(manual){
@@ -656,10 +729,14 @@
       else if (current.view === 'detail') v.innerHTML = detailHTML(current.param), bindDetail(current.param);
       else if (current.view === 'sheet') v.innerHTML = sheetPageHTML(current.param), bindSheet(current.param);
       else if (current.view === 'approvals') v.innerHTML = approvalsHTML(), bindApprovals();
-      else if (current.view === 'settings') v.innerHTML = settingsHTML(), bindSettings();
+      else if (current.view === 'settings') { if (can('edit')) { v.innerHTML = settingsHTML(), bindSettings(); } else v.innerHTML = settingsNoAccessHTML(); }
     }
     function noAccessHTML(){
       return '<div class="banner err"><b>当前账号没有大货订单的查看权限。</b><br>Your account has no Bulk Orders view permission. 请联系管理员在工作台里开通。Ask an admin to enable it in the Workbench.</div>';
+    }
+    function settingsNoAccessHTML(){
+      return '<div class="view-head">' + backBtn('home','返回 Back') + '<h1>设置<small>SETTINGS</small></h1></div>' +
+        '<div class="banner err"><b>当前账号没有修改设置的权限。</b><br>码数 / 款式 / 颜色是全员共享的，导入备份会覆盖本机数据，只有有「编辑」权限的账号能打开设置页。Settings are shared by everyone and importing a backup overwrites local data — only accounts with Edit permission can open this page. 请联系管理员在工作台里开通。</div>';
     }
     function backBtn(view, label){ return '<button class="btn" onclick="go(\'' + view + '\')">← ' + label + '</button>'; }
 
@@ -677,7 +754,7 @@
       }
       h += '<button class="entry" id="eList"><span class="t">查订单 <span class="arr">›</span></span><span class="d">Search Orders — 按客户 / 电话 / 单号查，点开可补用量、传纸样、改状态</span></button>';
       if (p.approve) h += '<button class="entry" id="eAppr"><span class="t">待审批 ' + (ap ? '<span class="badge">' + ap + '</span>' : '') + ' <span class="arr">›</span></span><span class="d">Status Approvals — 文员提交的订单状态变更，等你批准</span></button>';
-      h += '<button class="entry" id="eSet"><span class="t">设置 <span class="arr">›</span></span><span class="d">Settings — 码数 / 款式 / 颜色（可自己加，如 2XS）、数据备份</span></button>';
+      if (p.edit) h += '<button class="entry" id="eSet"><span class="t">设置 <span class="arr">›</span></span><span class="d">Settings — 码数 / 款式 / 颜色（可自己加，如 2XS）、数据备份</span></button>';
       h += '</div>';
       var recent = S.orders.slice().sort(function(a, b){ return (b.created_at||0) - (a.created_at||0); }).slice(0, 5);
       if (recent.length) {
@@ -689,7 +766,7 @@
     }
     function orderRowHTML(o){
       var st = statusObj(o.status); var c = curObj(o.currency);
-      return '<button class="order-row" onclick="go(\'detail\',\'' + o.id + '\')">' +
+      return '<button type="button" class="order-row" onclick="go(\'detail\',\'' + o.id + '\')">' +
         '<span class="r1"><span class="no">' + esc(o.order_no) + '</span><span class="cust">' + esc(o.customer_name) + '</span>' +
         '<span class="status ' + o.status + '">' + st.zh + ' ' + st.en + '</span>' + (o._dirty ? '<span class="muted">· 待上传</span>' : '') + '</span>' +
         '<span class="r2"><span>' + esc(o.company || '') + '</span><span>' + esc(o.phone || '') + '</span>' +
@@ -701,7 +778,7 @@
       var o = document.getElementById('eOld'); if (o) o.onclick = function(){ go('pickCustomer'); };
       document.getElementById('eList').onclick = function(){ go('orders'); };
       var a = document.getElementById('eAppr'); if (a) a.onclick = function(){ go('approvals'); };
-      document.getElementById('eSet').onclick = function(){ go('settings'); };
+      var s = document.getElementById('eSet'); if (s) s.onclick = function(){ go('settings'); };
     }
 
     /* ============================== pick existing customer ============================== */
@@ -976,9 +1053,9 @@
       var h = '<div class="view-head">' + backBtn('orders','返回订单列表 Orders') + '<h1>' + esc(o.order_no) + '<small>ORDER DETAIL</small></h1><span class="spacer"></span>' +
         (p.export ? '<button class="btn primary" onclick="go(\'sheet\',\'' + o.id + '\')">排产单 Production sheet</button>' : '') + '</div>';
       h += '<div class="card"><div class="kv">' +
-        kv('客户 Customer', o.customer_name) + kv('公司 Company', o.company || '—') + kv('电话 Phone', o.phone || '—') +
+        kv('客户 Customer', esc(o.customer_name)) + kv('公司 Company', esc(o.company || '—')) + kv('电话 Phone', esc(o.phone || '—')) +
         kv('状态 Status', '<span class="status ' + o.status + '">' + st.zh + ' ' + st.en + '</span>') +
-        kv('交货日期 Delivery', o.delivery_date || '—') + kv('接单人 Taken by', o.created_by || '—') +
+        kv('交货日期 Delivery', esc(o.delivery_date || '—')) + kv('接单人 Taken by', esc(o.created_by || '—')) +
         kv('下单日期 Ordered', o.created_at ? dateOf(o.created_at) : '—') + kv('币种 Currency', c.label) +
         kv('总件数 Total qty', orderQty(o) + ' 件') + kv('总金额 Total', c.sym + fmtMoney(orderTotal(o))) +
         kv('订金 Deposit', c.sym + fmtMoney(o.deposit)) + kv('尾款 Balance', c.sym + fmtMoney(orderBalance(o))) +
@@ -1048,8 +1125,8 @@
     }
     function usageText(it){
       var parts = [];
-      if (it.fabric && it.fabric.usage) parts.push('布料 ' + fmtMoney(it.fabric.usage) + (it.fabric.usage_unit || it.fabric.unit || ''));
-      (it.accessories || []).forEach(function(a){ if (a.usage) parts.push(esc(a.name) + ' ' + fmtMoney(a.usage) + (a.usage_unit || a.unit || '')); });
+      if (it.fabric && it.fabric.usage) parts.push('布料 ' + fmtMoney(it.fabric.usage) + esc(it.fabric.usage_unit || it.fabric.unit || ''));
+      (it.accessories || []).forEach(function(a){ if (a.usage) parts.push(esc(a.name) + ' ' + fmtMoney(a.usage) + esc(a.usage_unit || a.unit || '')); });
       return parts.join('；');
     }
     function bindDetail(id){
@@ -1092,6 +1169,18 @@
     /* ============================== status change & approvals ============================== */
     function changeStatus(o, status){
       if (o.status === status) return;
+      if (o._dirty) {
+        /* 订单还没上传到服务器，服务器上没有这张单，直接调改状态接口必然失败：
+           有直接改状态权限的先在本机改好，上传时随订单一起同步；
+           需要审批的先提示上传，上传后才能提交审批 */
+        if (can('approve')) {
+          o.status = status; o.updated_at = Date.now(); o._dirty = true; saveOrders(); renderSyncbar(); render();
+          toast('状态已改（本机），点「一键上传」后同步 Status changed locally — upload to sync');
+        } else {
+          toast('这个订单还没上传，先点上方「一键上传服务器」，上传后再改状态 Upload this order first, then change its status');
+        }
+        return;
+      }
       if (S.session) {
         apiFetch('/api/bulk/' + encodeURIComponent(o.id) + '/status', { method:'POST', body: JSON.stringify({ status: status }) })
           .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok:r.ok, j:j }; }); })
@@ -1245,7 +1334,5 @@
       render();   /* 未登录：render 只显示 logo+站名跳转页并跳工作台登录 */
     })();
     </script>
-  </body>
-</html>
   </body>
 </html>
