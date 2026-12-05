@@ -322,7 +322,7 @@
     var API = 'https://zptb-api.1316668677.workers.dev';
     var HUB = 'https://zptb-hub.1316668677.workers.dev/';
     var LS = { orders:'zptb_bulk_orders', customers:'zptb_bulk_customers', config:'zptb_bulk_config',
-      session:'zptb_bulk_session', stock:'zptb_bulk_stock', meta:'zptb_bulk_meta' };
+      session:'zptb_bulk_session', stock:'zptb_bulk_stock', meta:'zptb_bulk_meta', wh:'zptb_bulk_whsessions' };
     var CURRENCIES = [
       { code:'K',   sym:'K',  label:'克瓦查 Kwacha' },
       { code:'USD', sym:'$',  label:'美元 USD' },
@@ -345,6 +345,7 @@
       customers: load(LS.customers, []),
       config: load(LS.config, null) || JSON.parse(JSON.stringify(DEFAULT_CONFIG)),
       stock: load(LS.stock, []),            /* [{code,name,unit,category,qty}] 仓库剩余快照 */
+      whSessions: load(LS.wh, []),          /* 仓库会话合并缓存：增量拉取靠它算库存，不能只拿最新一批算 */
       session: load(LS.session, null),      /* {token, user:{username,...}, perms:{...}} */
       meta: load(LS.meta, { lastUser:'', clearEpoch:0, lastPull:0, device:'' }),
       serverRequests: null                  /* 登录后从服务器拉到的待审批 */
@@ -359,6 +360,7 @@
     function saveCustomers(){ save(LS.customers, S.customers); }
     function saveConfig(){ save(LS.config, S.config); }
     function saveStock(){ save(LS.stock, S.stock); }
+    function saveWh(){ try { localStorage.setItem(LS.wh, JSON.stringify(S.whSessions)); return true; } catch(e){ return false; } }
     function saveMeta(){ save(LS.meta, S.meta); }
     function saveSession(){ if (S.session) save(LS.session, S.session); else localStorage.removeItem(LS.session); }
 
@@ -460,8 +462,11 @@
         }).catch(function(){});
     }
     function wipeLocalBusiness(){
-      S.orders = []; S.customers = []; S.stock = []; S.meta.lastPull = 0;
-      saveOrders(); saveCustomers(); saveStock(); saveMeta();
+      S.orders = []; S.customers = []; S.stock = []; S.whSessions = []; S.meta.lastPull = 0;
+      /* 拉取游标和仓库清空标记也一起清：不清空的话换个账号登录只会拉到游标之后的数据，历史数据永远拉不回来 */
+      ['bulk_orders','customers','warehouse_sessions'].forEach(function(t){ delete S.meta['since_' + t]; });
+      S.meta.whEpoch = 0;
+      saveOrders(); saveCustomers(); saveStock(); saveWh(); saveMeta();
     }
 
     function pushAll(){
@@ -497,8 +502,22 @@
           var epoch = 0;
           if (j.clear_epochs) epoch = num(j.clear_epochs.bulk || j.clear_epochs.bulk_orders);
           if (j.clear_epoch_bulk) epoch = num(j.clear_epoch_bulk);
-          return { rows: rows, epoch: epoch, serverTime: j.server_time || j.now || 0 };
+          /* maxTs = 这批数据里最大的 updated_at，拉成功后拿它推进游标，下次只拉新增/变更，
+             不再每次整表全量拉（慢网下订单越积越多会越来越卡） */
+          var maxTs = 0;
+          rows.forEach(function(row){ var t = num(row.updated_at) || num((row.data || {}).updated_at); if (t > maxTs) maxTs = t; });
+          return { rows: rows, epoch: epoch, epochs: j.clear_epochs || {}, maxTs: maxTs };
         }).catch(function(){ return null; });
+    }
+    function epochOf(res, keys){
+      var e = res.epochs || {};
+      for (var i = 0; i < keys.length; i++) { var v = num(e[keys[i]]); if (v) return v; }
+      return 0;
+    }
+    function advanceSince(table, res){
+      if (!res || !res.maxTs) return;
+      var key = 'since_' + table;
+      if (res.maxTs > (S.meta[key] || 0)) S.meta[key] = res.maxTs;
     }
     function mergeRows(list, rows, saveFn){
       var byId = {}; list.forEach(function(r, i){ byId[r.id] = i; });
@@ -588,19 +607,73 @@
       }).filter(function(x){ return x.name || x.code; });
       saveStock();
     }
+    /* 仓库会话增量合并：computeStock 要拿全部会话重放才算得对，所以拉回来的增量
+       先按 id 合并进本机缓存（含删除标记），再用全量缓存算库存 */
+    function mergeWhSessions(rows){
+      var byId = {};
+      S.whSessions.forEach(function(r, i){ var id = r.id || (r.data && r.data.id); if (id) byId[id] = i; });
+      (rows || []).forEach(function(row){
+        var id = row.id || (row.data && row.data.id); if (!id) return;
+        if (row.deleted === 1 || row.deleted === true || row._deleted) {
+          if (byId[id] != null) { S.whSessions[byId[id]] = null; delete byId[id]; }
+          return;
+        }
+        if (byId[id] != null) S.whSessions[byId[id]] = row;
+        else { byId[id] = S.whSessions.length; S.whSessions.push(row); }
+      });
+      S.whSessions = S.whSessions.filter(Boolean);
+      /* 存不下（空间满）就不记游标，下次整表拉取，保证库存算得对 */
+      if (!saveWh()) S.meta['since_warehouse_sessions'] = 0;
+    }
+    function applyWarehousePull(res){
+      var epoch = epochOf(res, ['warehouse', 'warehouse_sessions']);
+      if (epoch && epoch > (S.meta.whEpoch || 0)) {
+        /* 仓储被管理员清空过：本机缓存的仓库会话和库存快照全部作废，
+           否则清空前的旧库存数字会一直留着；作废后整表重拉一次 */
+        S.meta.whEpoch = epoch;
+        S.whSessions = []; S.stock = []; saveStock();
+        S.meta['since_warehouse_sessions'] = 0; saveMeta();
+        return pullTable('warehouse_sessions').then(function(res2){
+          if (res2) { advanceSince('warehouse_sessions', res2); mergeWhSessions(res2.rows); saveMeta(); computeStock(S.whSessions); return true; }
+          computeStock(S.whSessions);   /* 重拉失败：库存按已清空处理（空），但要如实报拉取失败 */
+          return false;
+        });
+      }
+      advanceSince('warehouse_sessions', res);
+      mergeWhSessions(res.rows);
+      computeStock(S.whSessions);
+      return null;
+    }
     function pullAll(manual){
       if (!S.session) { if (manual) toast('未登录：先去工作台登录后再拉取 Not logged in'); return Promise.resolve(); }
+      var failed = 0;
+      function track(p){ return p.then(function(res){ if (!res) failed++; return res; }); }
       var jobs = [];
       if (can('view')) {
-        jobs.push(pullTable('bulk_orders').then(function(res){ if (res) { applyClearEpoch(res.epoch); mergeRows(S.orders, res.rows, saveOrders); } }));
-        jobs.push(pullTable('customers').then(function(res){ if (res) mergeRows(S.customers, res.rows, saveCustomers); }));
-        jobs.push(pullTable('warehouse_sessions').then(function(res){ if (res && res.rows.length) computeStock(res.rows); }));
+        jobs.push(track(pullTable('bulk_orders')).then(function(res){ if (res) { applyClearEpoch(res.epoch); mergeRows(S.orders, res.rows, saveOrders); advanceSince('bulk_orders', res); } }));
+        jobs.push(track(pullTable('customers')).then(function(res){ if (res) { mergeRows(S.customers, res.rows, saveCustomers); advanceSince('customers', res); } }));
+        jobs.push(track(pullTable('warehouse_sessions')).then(function(res){
+          if (!res) return;
+          var r = applyWarehousePull(res);
+          if (r && r.then) return r.then(function(ok){ if (ok === false) failed++; });
+        }));
       }
       jobs.push(fetchConfig());
       jobs.push(fetchRequests());
       return Promise.all(jobs).then(function(){
-        S.meta.lastPull = Date.now(); saveMeta(); renderSyncbar();
-        if (manual) toast('已拉取最新数据 Pulled latest');
+        /* 有任何一张表拉失败就如实说失败：不更新「上次拉取」时间，也不弹成功提示，
+           免得用户以为数据是最新的（之前失败也报已拉取最新数据） */
+        if (failed > 0) {
+          if (manual) toast('拉取失败，请检查网络后重试 Pull failed — check your connection and retry');
+        } else {
+          S.meta.lastPull = Date.now();
+          if (manual) toast('已拉取最新数据 Pulled latest');
+        }
+        saveMeta(); renderSyncbar();
+        /* 正在填下单表单 / 在详情页补用量 / 改设置时不整页重画：
+           重画会把还没提交的输入冲掉（表单页还会把款列表重置成一张空白款）。
+           数据已经合并进本机，离开当前页再进来就是最新的 */
+        if (current.view === 'orderForm' || current.view === 'detail' || current.view === 'settings') return;
         render();
       });
     }
