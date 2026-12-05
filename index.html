@@ -385,7 +385,8 @@
       whSessions: load(LS.wh, []),          /* 仓库会话合并缓存：增量拉取靠它算库存，不能只拿最新一批算 */
       session: load(LS.session, null),      /* {token, user:{username,...}, perms:{...}} */
       meta: load(LS.meta, { lastUser:'', clearEpoch:0, lastPull:0, device:'' }),
-      serverRequests: null                  /* 登录后从服务器拉到的待审批 */
+      serverRequests: null,                 /* 登录后从服务器拉到的待审批（状态变更） */
+      editRequests: null                    /* 订单修改审批申请：GET /api/bulk/edit-requests（自己的申请状态 + 待审批） */
     };
     if (!S.meta.device) { S.meta.device = randCode(2); saveMeta(); }
     /* 旧版的本机试用 / 模拟身份已下线，清掉它留下的本机键 */
@@ -815,6 +816,7 @@
       }
       jobs.push(fetchConfig());
       jobs.push(fetchRequests());
+      jobs.push(fetchEditRequests());
       return Promise.all(jobs).then(function(){
         /* 有任何一张表拉失败就如实说失败：不更新「上次拉取」时间，也不弹成功提示，
            免得用户以为数据是最新的（之前失败也报已拉取最新数据） */
@@ -962,7 +964,9 @@
 
     /* ============================== home ============================== */
     function pendingApprovalCount(){
-      return S.serverRequests ? S.serverRequests.length : 0;
+      var n = S.serverRequests ? S.serverRequests.length : 0;
+      (S.editRequests || []).forEach(function(r){ if (editReqStatus(r) === 'pending') n++; });
+      return n;
     }
     function homeHTML(){
       var p = bulkPerms(); var ap = pendingApprovalCount();
@@ -972,8 +976,8 @@
         h += '<button class="entry" id="eNew"><span class="t">新客户下单 <span class="arr">›</span></span><span class="d">New Customer Order — 第一次下单的客户，下单后自动存入客户名单</span></button>';
         h += '<button class="entry" id="eOld"><span class="t">老客户下单 <span class="arr">›</span></span><span class="d">Existing Customer — 按电话/名字搜到客户，自动带出信息和历史订单</span></button>';
       }
-      h += '<button class="entry" id="eList"><span class="t">查订单 <span class="arr">›</span></span><span class="d">Search Orders — 按客户 / 电话 / 单号查，点开可补用量、传纸样、改状态</span></button>';
-      if (p.approve) h += '<button class="entry" id="eAppr"><span class="t">待审批 ' + (ap ? '<span class="badge">' + ap + '</span>' : '') + ' <span class="arr">›</span></span><span class="d">Status Approvals — 文员提交的订单状态变更，等你批准</span></button>';
+      h += '<button class="entry" id="eList"><span class="t">查订单 <span class="arr">›</span></span><span class="d">Search Orders — 按客户 / 电话 / 单号查，点开可补用量、传纸样、改状态、编辑订单</span></button>';
+      if (p.approve) h += '<button class="entry" id="eAppr"><span class="t">待审批 ' + (ap ? '<span class="badge">' + ap + '</span>' : '') + ' <span class="arr">›</span></span><span class="d">Approvals — 文员提交的订单状态变更和订单修改申请</span></button>';
       h += '</div>';
       var recent = S.orders.slice().sort(function(a, b){ return (b.created_at||0) - (a.created_at||0); }).slice(0, 5);
       if (recent.length) {
@@ -987,7 +991,8 @@
       var st = statusObj(o.status); var c = curObj(o.currency);
       return '<button type="button" class="order-row" onclick="go(\'detail\',\'' + o.id + '\')">' +
         '<span class="r1"><span class="no">' + esc(o.order_no) + '</span><span class="cust">' + esc(o.customer_name) + '</span>' +
-        '<span class="status ' + o.status + '">' + st.zh + ' ' + st.en + '</span>' + (o._dirty ? '<span class="muted">· 待上传</span>' : '') + '</span>' +
+        '<span class="status ' + o.status + '">' + st.zh + ' ' + st.en + '</span>' + (o._dirty ? '<span class="muted">· 待上传</span>' : '') +
+        (pendingEditFor(o.id) ? '<span class="status pending">修改待审批 Edit pending</span>' : '') + '</span>' +
         '<span class="r2"><span>' + esc(o.company || '') + '</span><span>' + esc(o.phone || '') + '</span>' +
         '<span>共 ' + orderQty(o) + ' 件 · ' + c.sym + fmtMoney(orderTotal(o)) + '</span>' +
         '<span>交货 Delivery ' + esc(o.delivery_date || '—') + '</span></span></button>';
@@ -1026,17 +1031,31 @@
     var formItems = [];   /* 正在填写的款 */
     function blankItem(){ return { style:'', color:'', fabric:{ source:'warehouse', code:'', name:'', unit:'' }, accessories:[], sizes:{}, unit_price:'', craft:'', files:[] }; }
     function orderFormHTML(param){
+      var isEdit = !!(param && param.mode === 'edit');
+      var eo = isEdit ? findOrder(param.orderId) : null;
+      if (isEdit && !eo) return '<div class="view-head">' + backBtn('orders','返回订单列表 Orders') + '</div><div class="empty">订单不存在 Order not found</div>';
       var isOld = param && param.mode === 'old'; var cust = isOld ? findCustomer(param.customerId) : null;
-      var h = '<div class="view-head">' + backBtn('home','返回 Back') + '<h1>' + (isOld ? '老客户下单' : '新客户下单') + '<small>' + (isOld ? 'EXISTING CUSTOMER ORDER' : 'NEW CUSTOMER ORDER') + ' · 一张订单可以下很多款</small></h1></div>';
+      var fName = eo ? (eo.customer_name || '') : (cust ? cust.name : '');
+      var fCompany = eo ? (eo.company || '') : (cust ? cust.company : '');
+      var fPhone = eo ? (eo.phone || '') : (cust ? cust.phone : '');
+      var fDeliv = eo ? (eo.delivery_date || '') : '';
+      var fCur = eo ? (eo.currency || 'K') : 'K';
+      var fDep = eo ? String(eo.deposit == null ? 0 : eo.deposit) : '0';
+      var head = isEdit ? '<button class="btn" onclick="go(\'detail\',\'' + eo.id + '\')">← 返回订单 Back</button>' : backBtn('home','返回 Back');
+      var title = isEdit ? '编辑订单' : (isOld ? '老客户下单' : '新客户下单');
+      var sub = isEdit ? ('EDIT ORDER · ' + esc(eo.order_no) + ' · 订单号和接单人不能改 Order no. &amp; taken-by cannot be changed')
+        : ((isOld ? 'EXISTING CUSTOMER ORDER' : 'NEW CUSTOMER ORDER') + ' · 一张订单可以下很多款');
+      var h = '<div class="view-head">' + head + '<h1>' + title + '<small>' + sub + '</small></h1></div>';
+      if (isEdit && !can('approve') && eo._dirty) h += '<div class="banner warn">这个订单还有没上传到服务器的修改，提交编辑审批前要先点上方「一键上传服务器」。<br><span class="en">This order has changes not yet uploaded — tap Upload above before submitting an edit for approval.</span></div>';
       h += '<form id="ordForm"><div class="card"><h2>客户信息 <small>Customer</small></h2><div class="grid">';
-      h += fieldHTML('custName','客户姓名 Name','text', cust ? cust.name : '', true, 'placeholder="例：John Banda" aria-label="客户姓名 Name"');
-      h += fieldHTML('custCompany','公司 Company','text', cust ? cust.company : '', false, 'placeholder="例：ABC School" aria-label="公司 Company"');
-      h += fieldHTML('custPhone','电话 Phone','tel', cust ? cust.phone : '', true, 'placeholder="例：0971 000000" aria-label="电话 Phone"');
-      h += fieldHTML('delivDate','交货日期 Delivery date','date','', true, 'aria-label="交货日期 Delivery date"');
-      h += '<div class="field"><label>币种 Currency</label><select id="currency">' + CURRENCIES.map(function(c){ return '<option value="' + c.code + '">' + c.label + '</option>'; }).join('') + '</select></div>';
-      h += fieldHTML('deposit','订金已付 Deposit paid','number','0', false, 'min="0" step="0.01" inputmode="decimal" aria-label="订金已付 Deposit paid"');
+      h += fieldHTML('custName','客户姓名 Name','text', fName, true, 'placeholder="例：John Banda" aria-label="客户姓名 Name"');
+      h += fieldHTML('custCompany','公司 Company','text', fCompany, false, 'placeholder="例：ABC School" aria-label="公司 Company"');
+      h += fieldHTML('custPhone','电话 Phone','tel', fPhone, true, 'placeholder="例：0971 000000" aria-label="电话 Phone"');
+      h += fieldHTML('delivDate','交货日期 Delivery date','date', fDeliv, true, 'aria-label="交货日期 Delivery date"');
+      h += '<div class="field"><label>币种 Currency</label><select id="currency">' + CURRENCIES.map(function(c){ return '<option value="' + c.code + '"' + (c.code === fCur ? ' selected' : '') + '>' + c.label + '</option>'; }).join('') + '</select></div>';
+      h += fieldHTML('deposit','订金已付 Deposit paid','number', fDep, false, 'min="0" step="0.01" inputmode="decimal" aria-label="订金已付 Deposit paid"');
       h += '</div>';
-      if (cust) {
+      if (cust && !isEdit) {
         var hist = S.orders.filter(function(o){ return o.customer_id === cust.id; });
         if (hist.length) { h += '<hr class="divider"><div class="muted">这个客户的历史订单 Previous orders：</div>'; hist.slice(0,5).forEach(function(o){ h += orderRowHTML(o); }); }
       }
@@ -1044,8 +1063,15 @@
       h += '<div id="itemsWrap"></div>';
       h += '<button type="button" class="btn block" id="addItem">＋ 再加一款 Add another style</button>';
       h += '<div class="card" style="margin-top:14px"><h2>订单合计 <small>Totals</small></h2><div class="totals" id="totalsBox"></div></div>';
-      h += '<button type="submit" class="btn primary block" style="min-height:52px;font-size:17px">提交订单 Submit order</button>';
-      h += '<p class="muted">提交后自动生成订单编号，接单人记为当前账号（' + esc(myName()) + '）。下单时不扣仓库库存，仓库出库时才扣；布料/辅料用量先不填，之后在订单详情里补，补上后自动算预留。<br><span class="en">Stock is not deducted at order time — only on warehouse outbound. Usage is filled in later on the order detail page and then counts as reserved.</span></p>';
+      if (isEdit) {
+        h += '<button type="submit" class="btn primary block" style="min-height:52px;font-size:17px">' + (can('approve') ? '保存修改 Save changes' : '提交审批 Submit for approval') + '</button>';
+        h += can('approve')
+          ? '<p class="muted">你有审批权限：保存后直接改到本机订单，点上方「一键上传服务器」后其他人能看到新内容。<br><span class="en">You hold approve permission — saving writes the change to this device; tap Upload so everyone sees it.</span></p>'
+          : '<p class="muted">保存后会提交给老板 / 文员主管 / 管理员审批，批准前订单保持原样。提交前这个订单必须已经上传到服务器。<br><span class="en">Saving submits the edit for approval by the boss / senior clerk / admin. The order stays unchanged until approved, and it must already be uploaded to the server.</span></p>';
+      } else {
+        h += '<button type="submit" class="btn primary block" style="min-height:52px;font-size:17px">提交订单 Submit order</button>';
+        h += '<p class="muted">提交后自动生成订单编号，接单人记为当前账号（' + esc(myName()) + '）。下单时不扣仓库库存，仓库出库时才扣；布料/辅料用量先不填，之后在订单详情里补，补上后自动算预留。<br><span class="en">Stock is not deducted at order time — only on warehouse outbound. Usage is filled in later on the order detail page and then counts as reserved.</span></p>';
+      }
       h += '</form>';
       return h;
     }
@@ -1053,13 +1079,30 @@
       return '<div class="field"><label for="' + id + '">' + esc(label) + (req ? ' <span class="req">*</span>' : '') + '</label>' +
         '<input id="' + id + '" type="' + type + '" value="' + esc(val) + '" ' + (extra || '') + '></div>';
     }
+    function normalizeFormItem(it){
+      it = it || blankItem();
+      if (!it.fabric) it.fabric = { source:'warehouse', code:'', name:'', unit:'' };
+      if (!it.accessories) it.accessories = [];
+      if (!it.sizes) it.sizes = {};
+      if (!it.files) it.files = [];
+      if (it.style == null) it.style = '';
+      if (it.color == null) it.color = '';
+      if (it.unit_price == null) it.unit_price = '';
+      if (it.craft == null) it.craft = '';
+      return it;
+    }
+    function openEditOrder(id){ go('orderForm', { mode:'edit', orderId:id }); }
     function bindOrderForm(param){
-      formItems = [blankItem()];
+      if (param && param.mode === 'edit') {
+        var eo = findOrder(param.orderId);
+        formItems = eo ? JSON.parse(JSON.stringify(eo.items || [])).map(normalizeFormItem) : [blankItem()];
+        if (!formItems.length) formItems = [blankItem()];
+      } else formItems = [blankItem()];
       renderFormItems(); updateTotals();
       document.getElementById('addItem').onclick = function(){ collectItems(); formItems.push(blankItem()); renderFormItems(); updateTotals(); };
       document.getElementById('deposit').oninput = updateTotals;
       document.getElementById('currency').onchange = updateTotals;
-      document.getElementById('ordForm').onsubmit = function(e){ e.preventDefault(); submitOrder(param); };
+      document.getElementById('ordForm').onsubmit = function(e){ e.preventDefault(); if (param && param.mode === 'edit') submitEdit(param); else submitOrder(param); };
     }
     function stockOptions(list, selected){
       var h = '<option value="">— 从仓库选 Select from warehouse —</option>';
@@ -1235,6 +1278,108 @@
       go('detail', order.id);
     }
 
+    /* ============================== order edit & edit approvals ==============================
+       全部字段可改（订单号、接单人不在表单里，天然不可改）。
+       有 approve 权限（老板/文员A/管理员）：保存直接写本机订单，靠一键上传同步。
+       普通文员：POST /api/bulk/:id/edit-request 提交审批，批准前订单保持原样；
+       订单有未上传修改时先拦住提示上传；已有 pending 申请时服务器回 409。 */
+    function fabricKey(f){ if (!f) return ''; return [f.source || '', f.code || '', f.name || ''].join('|'); }
+    function accKey(list){ return (list || []).map(function(a){ return [a.source || '', a.code || '', a.name || ''].join('|'); }).join(';'); }
+    function buildChangesSummary(oldO, newO){
+      var parts = [];
+      function diff(label, a, b){
+        a = (a == null ? '' : String(a)); b = (b == null ? '' : String(b));
+        if (a !== b) parts.push(label + ' ' + (a || '—') + '→' + (b || '—'));
+      }
+      diff('客户', oldO.customer_name, newO.customer_name);
+      diff('公司', oldO.company, newO.company);
+      diff('电话', oldO.phone, newO.phone);
+      diff('交货日期', oldO.delivery_date, newO.delivery_date);
+      if ((oldO.currency || 'K') !== (newO.currency || 'K')) parts.push('币种 ' + curObj(oldO.currency).label + '→' + curObj(newO.currency).label);
+      var sym = curObj(newO.currency).sym;
+      if (num(oldO.deposit) !== num(newO.deposit)) parts.push('订金 ' + sym + fmtMoney(oldO.deposit) + '→' + sym + fmtMoney(newO.deposit));
+      if (orderQty(oldO) !== orderQty(newO)) parts.push('件数 ' + orderQty(oldO) + '→' + orderQty(newO));
+      if (num(orderTotal(oldO)) !== num(orderTotal(newO))) parts.push('总金额 ' + sym + fmtMoney(orderTotal(oldO)) + '→' + sym + fmtMoney(orderTotal(newO)));
+      var oi = oldO.items || [], ni = newO.items || [];
+      if (oi.length !== ni.length) parts.push('款数 ' + oi.length + '→' + ni.length);
+      var n = Math.min(oi.length, ni.length), i;
+      for (i = 0; i < n; i++) {
+        var a = oi[i], b = ni[i], tag = '第' + (i + 1) + '款';
+        diff(tag + '款式', a.style, b.style);
+        diff(tag + '颜色', a.color, b.color);
+        if (itemQty(a) !== itemQty(b)) parts.push(tag + '件数 ' + itemQty(a) + '→' + itemQty(b));
+        else if (JSON.stringify(a.sizes || {}) !== JSON.stringify(b.sizes || {})) parts.push(tag + '码数分配有修改');
+        if (num(a.unit_price) !== num(b.unit_price)) parts.push(tag + '单价 ' + sym + fmtMoney(a.unit_price) + '→' + sym + fmtMoney(b.unit_price));
+        if (fabricKey(a.fabric) !== fabricKey(b.fabric)) parts.push(tag + '布料有修改');
+        if (accKey(a.accessories) !== accKey(b.accessories)) parts.push(tag + '辅料有修改');
+        if ((a.craft || '') !== (b.craft || '')) parts.push(tag + '工艺说明有修改');
+        if (JSON.stringify((a.files || []).map(function(f){ return f.name; })) !== JSON.stringify((b.files || []).map(function(f){ return f.name; }))) parts.push(tag + '附件有修改');
+      }
+      for (i = oi.length; i < ni.length; i++) parts.push('新增第' + (i + 1) + '款 ' + (ni[i].style || ''));
+      return parts.join('；');
+    }
+    function submitEdit(param){
+      collectItems();
+      var o = findOrder(param.orderId);
+      if (!o) { toast('订单不存在 Order not found'); return; }
+      var name = document.getElementById('custName').value.trim();
+      var phone = document.getElementById('custPhone').value.trim();
+      var company = document.getElementById('custCompany').value.trim();
+      var deliv = document.getElementById('delivDate').value;
+      if (!name || !phone) { toast('客户姓名和电话必填 Name and phone are required'); return; }
+      if (!deliv) { toast('请填交货日期 Delivery date required'); return; }
+      for (var i = 0; i < formItems.length; i++) {
+        if (!formItems[i].style) { toast('第 ' + (i + 1) + ' 款还没选款式 Style missing'); return; }
+        if (itemQty(formItems[i]) <= 0) { toast('第 ' + (i + 1) + ' 款还没填件数 Quantities missing'); return; }
+      }
+      var newData = JSON.parse(JSON.stringify(o));
+      delete newData._dirty;
+      newData.customer_name = name; newData.company = company; newData.phone = phone;
+      newData.delivery_date = deliv;
+      newData.currency = document.getElementById('currency').value;
+      newData.deposit = num(document.getElementById('deposit').value);
+      newData.items = JSON.parse(JSON.stringify(formItems));
+      var summary = buildChangesSummary(o, newData);
+      if (!summary) { toast('没有改动，和原订单一样 Nothing changed'); return; }
+      if (can('approve')) {
+        /* 直接保存：写回本机订单（并同步客户名单里的姓名/公司/电话），上传后生效到服务器 */
+        o.customer_name = name; o.company = company; o.phone = phone;
+        o.delivery_date = deliv; o.currency = newData.currency; o.deposit = newData.deposit;
+        o.items = newData.items;
+        o.updated_at = Date.now(); o._dirty = true;
+        var cust = o.customer_id ? findCustomer(o.customer_id) : null;
+        if (cust) { cust.name = name; cust.company = company; cust.phone = phone; cust.updated_at = Date.now(); cust._dirty = true; saveCustomers(); }
+        saveOrders(); renderSyncbar();
+        toast('已保存到本机，点「一键上传服务器」后生效 Saved — tap Upload to apply');
+        go('detail', o.id);
+        return;
+      }
+      /* 普通文员：提交审批。订单必须已在服务器上（没有未上传修改） */
+      if (o._dirty) { toast('订单还有未上传的修改：先点上方「一键上传服务器」，上传成功后再回来提交编辑审批 Upload this order first, then submit the edit for approval'); return; }
+      if (pendingEditFor(o.id)) { toast('这个订单已有一笔修改在等审批 An edit for this order is already pending approval'); return; }
+      apiFetch('/api/bulk/' + encodeURIComponent(o.id) + '/edit-request', { method:'POST', body: JSON.stringify({ new_data: newData, changes_summary: summary }) })
+        .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok:r.ok, status:r.status, j:j }; }); })
+        .then(function(res){
+          if (res.status === 409) { toast('这个订单已有一笔修改在等审批 An edit for this order is already pending approval'); fetchEditRequests().then(function(){ render(); }); return; }
+          if (!res.ok) { var j = res.j || {}; var why = j.detail || j.error || ''; toast(why ? ('提交失败：' + why + ' Submit failed') : '提交失败，请检查网络后重试 Submit failed'); return; }
+          toast('已提交审批，批准前订单保持原样 Submitted for approval — the order stays unchanged until approved');
+          fetchEditRequests().then(function(){ go('detail', o.id); });
+        })
+        .catch(function(){ toast('提交失败，请检查网络后重试 Submit failed'); });
+    }
+    function fetchEditRequests(){
+      if (!S.session) return Promise.resolve();
+      return apiFetch('/api/bulk/edit-requests').then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(j){ if (j) S.editRequests = j.requests || j.rows || j.edit_requests || (Array.isArray(j) ? j : []); })
+        .catch(function(){});
+    }
+    function editReqStatus(r){ return String((r && (r.status || r.state)) || 'pending'); }
+    function pendingEditFor(orderId){
+      var found = null;
+      (S.editRequests || []).forEach(function(r){ if (r && (r.order_id === orderId || r.orderId === orderId) && editReqStatus(r) === 'pending') found = r; });
+      return found;
+    }
+
     /* ============================== orders list ============================== */
     var listQuery = '', listStatus = '';
     function ordersHTML(){
@@ -1265,7 +1410,11 @@
       if (!o) return '<div class="view-head">' + backBtn('orders','返回 Back') + '</div><div class="empty">订单不存在 Order not found</div>';
       var st = statusObj(o.status); var c = curObj(o.currency); var p = bulkPerms();
       var h = '<div class="view-head">' + backBtn('orders','返回订单列表 Orders') + '<h1>' + esc(o.order_no) + '<small>ORDER DETAIL</small></h1><span class="spacer"></span>' +
+        ((p.edit || p.approve) ? '<button class="btn" onclick="openEditOrder(\'' + o.id + '\')">✎ 编辑订单 Edit</button>' : '') +
         (p.export ? '<button class="btn primary" onclick="go(\'sheet\',\'' + o.id + '\')">排产单 Production sheet</button>' : '') + '</div>';
+      var pe = pendingEditFor(o.id);
+      if (pe) h += '<div class="banner warn"><b>修改待审批 Edit pending approval</b><br>' + esc(pe.changes_summary || pe.summary || '订单内容修改 Edit requested') +
+        '<br><span class="en">申请人 Requested by ' + esc(pe.by || pe.requested_by || '') + ' · 批准前订单保持原样 — the order stays unchanged until approved.</span></div>';
       h += '<div class="card"><div class="kv">' +
         kv('客户 Customer', esc(o.customer_name)) + kv('公司 Company', esc(o.company || '—')) + kv('电话 Phone', esc(o.phone || '—')) +
         kv('状态 Status', '<span class="status ' + o.status + '">' + st.zh + ' ' + st.en + '</span>') +
@@ -1414,9 +1563,10 @@
         .catch(function(){});
     }
     function approvalsHTML(){
-      var h = '<div class="view-head">' + backBtn('home','返回 Back') + '<h1>待审批<small>STATUS APPROVALS — 订单状态变更申请</small></h1></div>';
+      var h = '<div class="view-head">' + backBtn('home','返回 Back') + '<h1>待审批<small>APPROVALS — 订单状态变更与订单修改申请</small></h1></div>';
       var list = S.serverRequests || [];
-      if (!list.length) h += '<div class="empty">没有待审批的申请。No pending requests.</div>';
+      var erList = (S.editRequests || []).filter(function(r){ return editReqStatus(r) === 'pending'; });
+      if (!list.length && !erList.length) h += '<div class="empty">没有待审批的申请。No pending requests.</div>';
       list.forEach(function(r){
         var o = findOrder(r.order_id);
         h += '<div class="req-row"><b>' + esc(r.order_no || (o ? o.order_no : '')) + '</b> · ' + esc(o ? o.customer_name : '') +
@@ -1424,6 +1574,14 @@
           '<br><span class="muted">申请人 Requested by ' + esc(r.by || r.requested_by || '') + ' · ' + (r.created_at ? new Date(r.created_at).toLocaleString() : '') + '</span>' +
           '<div class="acts"><button class="btn primary small" data-approve="' + r.id + '">批准 Approve</button><button class="btn danger small" data-reject="' + r.id + '">驳回 Reject</button>' +
           (o ? '<button class="btn small" onclick="go(\'detail\',\'' + o.id + '\')">看订单 View</button>' : '') + '</div></div>';
+      });
+      erList.forEach(function(r){
+        var o = findOrder(r.order_id);
+        h += '<div class="req-row"><b>' + esc(r.order_no || (o ? o.order_no : '')) + '</b> · ' + esc(o ? o.customer_name : (r.customer_name || '')) +
+          '<br>申请修改订单内容 Edit order：<b>' + esc(r.changes_summary || r.summary || '') + '</b>' +
+          '<br><span class="muted">申请人 Requested by ' + esc(r.by || r.requested_by || '') + ' · ' + (r.created_at ? new Date(r.created_at).toLocaleString() : '') + '</span>' +
+          '<div class="acts">' + (o ? '<button class="btn small" onclick="go(\'detail\',\'' + o.id + '\')">看订单 View</button>' : '') + '</div>' +
+          '<div class="muted" style="margin-top:6px">订单修改的批准 / 驳回在工作台「设置 · 审批」里处理。Order edits are approved or rejected in the Workbench Settings approvals.</div></div>';
       });
       return h;
     }
