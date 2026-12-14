@@ -506,10 +506,16 @@
     /* ============================== identity & permissions ============================== */
     function myName(){ return (S.session && S.session.user && S.session.user.username) || ''; }
     function bulkPerms(){
-      if (!S.session) return { view:false, create:false, edit:false, approve:false, export:false };
+      if (!S.session) return { view:false, create:false, edit:false, approve:false, export:false, payment_view:false, payment_add:false };
       var p = (S.session.perms && S.session.perms.bulk) || (S.session.user && S.session.user.permissions && S.session.user.permissions.bulk) || {};
-      /* 权限缺项默认不放行 */
-      return { view:p.view===true, create:p.create===true, edit:p.edit===true, approve:p.approve===true, export:p.export===true };
+      /* 权限缺项默认不放行；付款两开关是后加的，老缓存权限里没有这两键时
+         按服务器同一推导：有修改/审批就默认能看能收，不锁老账号。
+         服务器回的权限已是推导后的明确值，这里只兜旧缓存。 */
+      var derived = p.approve === true || p.edit === true;
+      var pv = typeof p.payment_view === 'boolean' ? p.payment_view : (p.payment_add === true ? true : derived);
+      var pa = typeof p.payment_add === 'boolean' ? p.payment_add : (pv ? derived : false);
+      if (!pv) pa = false;
+      return { view:p.view===true, create:p.create===true, edit:p.edit===true, approve:p.approve===true, export:p.export===true, payment_view:pv, payment_add:pa };
     }
     function can(k){ return bulkPerms()[k] === true; }
 
@@ -956,7 +962,7 @@
       jobs.push(fetchRequests());
       jobs.push(fetchEditRequests());
       jobs.push(fetchDeleteRequests());
-      jobs.push(fetchPaymentDeleteRequests());
+      if (can('payment_view') || can('approve')) jobs.push(fetchPaymentDeleteRequests());
       return Promise.all(jobs).then(function(){
         /* 有任何一张表拉失败就如实说失败：不更新「上次拉取」时间，也不弹成功提示，
            免得用户以为数据是最新的（之前失败也报已拉取最新数据） */
@@ -1194,9 +1200,9 @@
         (cats.length ? '<span>' + esc(cats.map(bilingualLabel).join('、')) + '</span>' : '') +
         '<span>' + esc(o.company || '') + '</span><span>' + esc(o.phone || '') + '</span>' +
         '<span>共 ' + orderQty(o) + ' 件 · ' + c.sym + fmtMoney(orderTotal(o)) + '</span>' +
-        (orderBalance(o) > 0.005
+        (can('payment_view') ? (orderBalance(o) > 0.005
           ? '<span class="pay-owed">未付清 还欠 ' + c.sym + fmtMoney(orderBalance(o)) + ' Owing</span>'
-          : (orderTotal(o) > 0 ? '<span class="pay-paid-off">已付清 Paid in full</span>' : '')) +
+          : (orderTotal(o) > 0 ? '<span class="pay-paid-off">已付清 Paid in full</span>' : '')) : '') +
         '<span>交货 Delivery ' + esc(o.delivery_date || '—') + '</span></span></button>';
     }
     function bindHome(){
@@ -1651,7 +1657,14 @@
       h += fieldHTML('custPhone','电话 Phone','tel', fPhone, true, 'placeholder="例：0971 000000" aria-label="电话 Phone"');
       h += fieldHTML('delivDate','交货日期 Delivery date','date', fDeliv, true, 'aria-label="交货日期 Delivery date"');
       h += '<div class="field"><label>币种 Currency</label><select id="currency">' + CURRENCIES.map(function(c){ return '<option value="' + c.code + '"' + (c.code === fCur ? ' selected' : '') + '>' + c.label + '</option>'; }).join('') + '</select></div>';
-      h += fieldHTML('deposit','订金已付 Deposit paid','number', fDep, false, 'min="0" step="0.01" inputmode="decimal" aria-label="订金已付 Deposit paid"');
+      /* 订金就是第一笔收款：无查看收款权限不显示这一格（值保留在隐藏框里，
+         编辑保存不会把订金清掉）；能看不能收时只读。 */
+      if (can('payment_view')) {
+        h += fieldHTML('deposit','订金已付 Deposit paid','number', fDep, false,
+          'min="0" step="0.01" inputmode="decimal" aria-label="订金已付 Deposit paid"' + (can('payment_add') ? '' : ' disabled'));
+      } else {
+        h += '<input type="hidden" id="deposit" value="' + esc(fDep) + '">';
+      }
       h += '</div>';
       if (cust && !isEdit) {
         var hist = S.orders.filter(function(o){ return o.customer_id === cust.id; });
@@ -1919,8 +1932,10 @@
       var dep = num(document.getElementById('deposit') ? document.getElementById('deposit').value : 0);
       box.innerHTML = '<div><span class="lab">总件数 Total qty</span><span class="tv">' + qty + ' 件</span></div>' +
         '<div><span class="lab">总金额 Total</span><span class="tv">' + cur.sym + fmtMoney(total) + '</span></div>' +
-        '<div><span class="lab">订金 Deposit</span><span class="tv">' + cur.sym + fmtMoney(dep) + '</span></div>' +
-        '<div><span class="lab">尾款 Balance</span><span class="tv">' + cur.sym + fmtMoney(total - dep) + '</span></div>';
+        (can('payment_view')
+          ? '<div><span class="lab">订金 Deposit</span><span class="tv">' + cur.sym + fmtMoney(dep) + '</span></div>' +
+            '<div><span class="lab">尾款 Balance</span><span class="tv">' + cur.sym + fmtMoney(total - dep) + '</span></div>'
+          : '');
     }
     function collectItemsSilent(){ if (document.getElementById('itemsWrap')) collectItems(); }
 
@@ -2162,8 +2177,10 @@
         kv('交货日期 Delivery', esc(o.delivery_date || '—')) + kv('接单人 Taken by', esc(o.created_by || '—')) +
         kv('下单日期 Ordered', o.created_at ? dateOf(o.created_at) : '—') + kv('币种 Currency', c.label) +
         kv('总件数 Total qty', orderQty(o) + ' 件') + kv('总金额 Total', c.sym + fmtMoney(orderTotal(o))) +
-        kv('已收 Paid', c.sym + fmtMoney(paidTotal(o))) +
-        kv('还欠 Owing', orderBalance(o) > 0.005 ? '<span class="pay-owed">' + c.sym + fmtMoney(orderBalance(o)) + '</span>' : '<span class="pay-paid-off">已付清 Paid in full</span>') +
+        (p.payment_view
+          ? kv('已收 Paid', c.sym + fmtMoney(paidTotal(o))) +
+            kv('还欠 Owing', orderBalance(o) > 0.005 ? '<span class="pay-owed">' + c.sym + fmtMoney(orderBalance(o)) + '</span>' : '<span class="pay-paid-off">已付清 Paid in full</span>')
+          : '') +
         '</div>';
       /* status change：服务器要求 bulk.edit 才能改状态或提交状态审批，
          只有 view 权限的账号点了必然被拒，所以不显示这排按钮 */
@@ -2328,6 +2345,7 @@
       return found;
     }
     function paymentCardHTML(o, p){
+      if (!p.payment_view) return '';   /* 无查看收款权限：整卡不显示 */
       var c = curObj(o.currency);
       var total = orderTotal(o), paid = paidTotal(o), owed = total - paid;
       var h = '<div class="card"><h2>收款记录 <small>Payments</small></h2>' +
@@ -2338,7 +2356,7 @@
           ? '<span class="tv pay-owed">' + c.sym + fmtMoney(owed) + '</span>'
           : '<span class="tv pay-paid-off">已付清 Paid in full</span>') + '</div>' +
         '<span style="flex:1"></span>' +
-        ((p.edit || p.approve) ? '<button class="btn primary" id="btnAddPayment" type="button">付款 Payment</button>' : '') +
+        (p.payment_add ? '<button class="btn primary" id="btnAddPayment" type="button">付款 Payment</button>' : '') +
         '</div>';
       var list = paymentsOf(o).slice().sort(function(a, b){ return String(a.date || '').localeCompare(String(b.date || '')) || (a.created_at || 0) - (b.created_at || 0); });
       if (!list.length) h += '<p class="muted" style="margin-top:10px">还没有收款记录 No payments yet</p>';
@@ -2758,7 +2776,10 @@
           '<tr><td class="c">件数 Qty</td>' + keys.map(function(k){ return '<td class="c">' + num(it.sizes[k]) + '</td>'; }).join('') + '<td class="c"><b>' + qty + '</b></td></tr></table>';
       });
       h += '<div class="meta"><span>总件数 Total qty：<b>' + orderQty(o) + ' 件</b></span><span>币种 Currency：' + c.label + '</span>' +
-        '<span>总金额 Total：' + c.sym + fmtMoney(orderTotal(o)) + '</span><span>已收 Paid：' + c.sym + fmtMoney(paidTotal(o)) + '</span><span>还欠 Owing：' + c.sym + fmtMoney(Math.max(0, orderBalance(o))) + '</span></div>';
+        '<span>总金额 Total：' + c.sym + fmtMoney(orderTotal(o)) + '</span>' +
+        (can('payment_view')
+          ? '<span>已收 Paid：' + c.sym + fmtMoney(paidTotal(o)) + '</span><span>还欠 Owing：' + c.sym + fmtMoney(Math.max(0, orderBalance(o))) + '</span>'
+          : '') + '</div>';
       return h;
     }
     function fabricTextPlain(f){ if (!f) return '—'; return f.source === 'own' ? '客户自带：' + (f.name || '') : f.source === 'library' ? '款式库面料：' + (f.name || '') : (f.name || '') + (f.code ? '（' + f.code + '）' : '') + (f.usage ? ' · 用量 ' + f.usage + (f.usage_unit || f.unit || '') : ''); }
