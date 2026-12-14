@@ -282,6 +282,22 @@
       .file-row .fn{ font-weight:600; word-break:break-all; }
       .file-row img{ width:52px; height:52px; object-fit:cover; border-radius:8px; border:1px solid var(--line); }
       .usage-grid{ display:grid; grid-template-columns:1fr 110px; gap:8px; align-items:end; }
+      /* payments 收款记录 */
+      .pay-summary{ display:flex; gap:18px; flex-wrap:wrap; align-items:center; font-size:15px; }
+      .pay-summary .tv{ font-size:19px; font-weight:700; }
+      .pay-summary .lab{ font-size:12.5px; color:var(--ink2); display:block; }
+      .pay-owed{ color:var(--danger); }
+      .pay-paid-off{ color:var(--ok); font-weight:700; }
+      .pay-row{ display:flex; align-items:center; gap:10px; border:1px solid var(--line);
+        border-radius:9px; padding:10px 12px; margin-top:8px; flex-wrap:wrap; font-size:14px; }
+      .pay-row .amt{ font-weight:700; font-size:15.5px; }
+      .pay-row .meta{ color:var(--ink2); font-size:13px; line-height:1.6; }
+      .pay-row img.receipt{ width:52px; height:52px; object-fit:cover; border-radius:8px; border:1px solid var(--line); cursor:pointer; }
+      .pay-row .receipt-btn{ min-height:2.4rem; }
+      .fx-box{ border:1px solid var(--line); border-radius:9px; padding:10px 12px; background:var(--surface2); margin-top:8px; }
+      .fx-box .fx-line{ display:flex; gap:8px; align-items:center; flex-wrap:wrap; font-size:14.5px; }
+      .fx-box input{ width:130px; border:1px solid var(--line); border-radius:8px; padding:8px 10px; background:var(--surface); }
+      .fx-box .fx-note{ color:var(--ink2); font-size:12.5px; margin-top:4px; line-height:1.6; }
       @media (max-width:480px){ .usage-grid{ grid-template-columns:1fr 92px; } }
 
       /* approvals */
@@ -383,13 +399,21 @@
     var API = 'https://zptb-api.1316668677.workers.dev';
     var HUB = 'https://zptb-hub.1316668677.workers.dev/';
     var LS = { orders:'zptb_bulk_orders', customers:'zptb_bulk_customers', config:'zptb_bulk_config',
-      session:'zptb_bulk_session', stock:'zptb_bulk_stock', meta:'zptb_bulk_meta', wh:'zptb_bulk_whsessions', styles:'zptb_bulk_styles' };
+      session:'zptb_bulk_session', stock:'zptb_bulk_stock', meta:'zptb_bulk_meta', wh:'zptb_bulk_whsessions', styles:'zptb_bulk_styles', fx:'zptb_bulk_fx' };
     var CURRENCIES = [
-      { code:'K',   sym:'K',  label:'克瓦查 Kwacha' },
-      { code:'USD', sym:'$',  label:'美元 USD' },
-      { code:'CNY', sym:'¥',  label:'人民币 CNY' },
-      { code:'EUR', sym:'€',  label:'欧元 EUR' }
+      { code:'K',   iso:'ZMW', sym:'K',  label:'克瓦查 Kwacha (ZMW)' },
+      { code:'USD', iso:'USD', sym:'$',  label:'美元 USD' },
+      { code:'CNY', iso:'CNY', sym:'¥',  label:'人民币 CNY' },
+      { code:'EUR', iso:'EUR', sym:'€',  label:'欧元 EUR' }
     ];
+    var PAY_METHODS = [
+      { code:'cash', zh:'现金', en:'Cash' },
+      { code:'mobile', zh:'移动支付', en:'Mobile Money' },
+      { code:'bank', zh:'银行转账', en:'Bank Transfer' }
+    ];
+    function curIso(code){ return curObj(code).iso; }
+    function curByIso(iso){ for (var i=0;i<CURRENCIES.length;i++) if (CURRENCIES[i].iso===iso) return CURRENCIES[i]; return CURRENCIES[0]; }
+    function payMethodObj(code){ for (var i=0;i<PAY_METHODS.length;i++) if (PAY_METHODS[i].code===code) return PAY_METHODS[i]; return PAY_METHODS[0]; }
     var STATUSES = [
       { code:'pending',   zh:'待生产', en:'Pending' },
       { code:'producing', zh:'生产中', en:'Producing' },
@@ -446,7 +470,8 @@
       meta: load(LS.meta, { lastUser:'', clearEpoch:0, lastPull:0, device:'' }),
       serverRequests: null,                 /* 登录后从服务器拉到的待审批（状态变更） */
       editRequests: null,                   /* 订单修改审批申请：GET /api/bulk/edit-requests（自己的申请状态 + 待审批） */
-      deleteRequests: null                  /* 订单删除申请：GET /api/bulk/delete-requests（审批人看全部待审批，其他人看自己的） */
+      deleteRequests: null,                 /* 订单删除申请：GET /api/bulk/delete-requests（审批人看全部待审批，其他人看自己的） */
+      paymentDeleteRequests: null           /* 付款删除申请：GET /api/bulk/payment-delete-requests */
     };
     if (!S.meta.device) { S.meta.device = randCode(2); saveMeta(); }
     /* 旧版的本机试用 / 模拟身份已下线，清掉它留下的本机键 */
@@ -713,7 +738,8 @@
           var skippedIds = ((res.j && res.j.skipped_deleted) || []).map(function(s){ return (s && typeof s === 'object') ? s.id : s; });
           rows.forEach(function(row){
             var list = row.table === 'bulk_orders' ? S.orders : S.customers;
-            list.forEach(function(rec){ if (rec.id === row.id && skippedIds.indexOf(row.id) < 0) { rec._dirty = false; rec._everSynced = true; } });
+            list.forEach(function(rec){ if (rec.id === row.id && skippedIds.indexOf(row.id) < 0) { rec._dirty = false; rec._everSynced = true;
+              (rec.payments || []).forEach(function(pay){ delete pay._local; }); } });
           });
           saveOrders(); saveCustomers(); renderSyncbar();
           toast('上传完成 Uploaded');
@@ -722,7 +748,11 @@
         .catch(function(){ toast('上传失败，请检查网络后重试 Upload failed'); });
     }
     /* 上传给服务器的数据不带任何下划线开头的本机标记（_dirty、_everSynced） */
-    function stripDirty(rec){ var c = {}; for (var k in rec) if (k.charAt(0) !== '_') c[k] = rec[k]; return c; }
+    function stripDirty(rec){
+      if (Array.isArray(rec)) return rec.map(stripDirty);
+      if (rec && typeof rec === 'object') { var c = {}; for (var k in rec) if (k.charAt(0) !== '_') c[k] = stripDirty(rec[k]); return c; }
+      return rec;
+    }
     /* 订单是否已经在服务器上：上传成功过或从服务器拉下来过。
        从没上传过的单（_dirty 且没同步标记）删除时只删本机，不走审批 */
     function orderSynced(o){ return !!o && (!o._dirty || !!o._everSynced); }
@@ -926,6 +956,7 @@
       jobs.push(fetchRequests());
       jobs.push(fetchEditRequests());
       jobs.push(fetchDeleteRequests());
+      jobs.push(fetchPaymentDeleteRequests());
       return Promise.all(jobs).then(function(){
         /* 有任何一张表拉失败就如实说失败：不更新「上次拉取」时间，也不弹成功提示，
            免得用户以为数据是最新的（之前失败也报已拉取最新数据） */
@@ -984,7 +1015,48 @@
     function itemQty(it){ var t=0; for (var k in (it.sizes || {})) t += num(it.sizes[k]); return t; }
     function orderQty(o){ return (o.items || []).reduce(function(s, it){ return s + itemQty(it); }, 0); }
     function orderTotal(o){ return (o.items || []).reduce(function(s, it){ return s + itemQty(it) * num(it.unit_price); }, 0); }
-    function orderBalance(o){ return orderTotal(o) - num(o.deposit); }
+    /* ---------- payments 收款记录 ----------
+       payments[] 存订单 JSON 里，每笔：id/amount/currency(ISO)/rate(到订单币种)/
+       converted(折合订单币种)/date/method/received_by(_name)/remark/
+       receipt_key/receipt_name/created_at/is_deposit。
+       已收 = 各笔 converted 之和；订金是第一笔付款，不和 deposit 重复算。
+       老订单没有 payments 字段：deposit>0 时合成一笔订金付款显示，
+       真正增删付款时才落进 payments[]（ensurePayments），不改坏老数据。 */
+    function depositPayment(o){
+      return { id:'deposit-' + o.id, amount:num(o.deposit), currency:curIso(o.currency), rate:1,
+        converted:num(o.deposit), date:o.created_at ? dateOf(o.created_at) : todayStr(),
+        method:'cash', received_by:'', received_by_name:o.created_by || '', remark:'',
+        receipt_key:'', receipt_name:'', created_at:o.created_at || Date.now(), is_deposit:true, _synthetic:true };
+    }
+    function paymentsOf(o){
+      if (Array.isArray(o.payments)) return o.payments;
+      return num(o.deposit) > 0 ? [depositPayment(o)] : [];
+    }
+    function ensurePayments(o){
+      if (!Array.isArray(o.payments)) {
+        o.payments = num(o.deposit) > 0 ? [depositPayment(o)] : [];
+        o.payments.forEach(function(pay){ delete pay._synthetic; });
+      }
+      return o.payments;
+    }
+    function paidTotal(o){ return paymentsOf(o).reduce(function(s, pay){ return s + num(pay.converted); }, 0); }
+    function orderBalance(o){ return orderTotal(o) - paidTotal(o); }
+    /* 编辑订单改了订金/币种时，让订金那笔付款跟上（没有就补、订金清零就去掉） */
+    function syncDepositPayment(data){
+      var dep = num(data.deposit);
+      var list = Array.isArray(data.payments) ? data.payments.slice()
+        : (dep > 0 ? [] : paymentsOf(data).filter(function(pay){ return !pay.is_deposit; }));
+      var idx = -1;
+      list.forEach(function(pay, i){ if (pay.is_deposit) idx = i; });
+      if (dep > 0) {
+        var base = idx >= 0 ? list[idx] : depositPayment(data);
+        delete base._synthetic;
+        base.amount = dep; base.currency = curIso(data.currency); base.rate = 1; base.converted = dep;
+        if (idx < 0) list.unshift(base); else list[idx] = base;
+      } else if (idx >= 0) list.splice(idx, 1);
+      data.payments = list;
+      return data;
+    }
     function newOrderNo(){
       var d = new Date(); var day = d.getFullYear() + pad(d.getMonth()+1) + pad(d.getDate());
       var seq = 1; S.orders.forEach(function(o){ if (o.order_no && o.order_no.indexOf('DH' + day) === 0) seq++; });
@@ -1079,6 +1151,7 @@
       var n = S.serverRequests ? S.serverRequests.length : 0;
       (S.editRequests || []).forEach(function(r){ if (editReqStatus(r) === 'pending') n++; });
       (S.deleteRequests || []).forEach(function(r){ if (editReqStatus(r) === 'pending') n++; });
+      (S.paymentDeleteRequests || []).forEach(function(r){ if (editReqStatus(r) === 'pending') n++; });
       return n;
     }
     function homeHTML(){
@@ -1091,7 +1164,7 @@
       }
       h += '<button class="entry" id="eStyles"><span class="t">款式库 <span class="arr">›</span></span><span class="d">Style Library — 工厂能做的款，搜款号选款直接下单' + (styleLib.all.length ? '（共 ' + styleLib.all.length + ' 款）' : '') + '</span></button>';
       h += '<button class="entry" id="eList"><span class="t">查订单 <span class="arr">›</span></span><span class="d">Search Orders — 按客户 / 电话 / 单号查，点开可补用量、传纸样、改状态、编辑订单、申请删除</span></button>';
-      if (p.approve) h += '<button class="entry" id="eAppr"><span class="t">待审批 ' + (ap ? '<span class="badge">' + ap + '</span>' : '') + ' <span class="arr">›</span></span><span class="d">Approvals — 文员提交的订单状态变更、订单修改和删除申请</span></button>';
+      if (p.approve) h += '<button class="entry" id="eAppr"><span class="t">待审批 ' + (ap ? '<span class="badge">' + ap + '</span>' : '') + ' <span class="arr">›</span></span><span class="d">Approvals — 文员提交的订单状态变更、订单修改、删除和付款删除申请</span></button>';
       h += '</div>';
       var recent = S.orders.slice().sort(function(a, b){ return (b.created_at||0) - (a.created_at||0); }).slice(0, 5);
       if (recent.length) {
@@ -1121,6 +1194,9 @@
         (cats.length ? '<span>' + esc(cats.map(bilingualLabel).join('、')) + '</span>' : '') +
         '<span>' + esc(o.company || '') + '</span><span>' + esc(o.phone || '') + '</span>' +
         '<span>共 ' + orderQty(o) + ' 件 · ' + c.sym + fmtMoney(orderTotal(o)) + '</span>' +
+        (orderBalance(o) > 0.005
+          ? '<span class="pay-owed">未付清 还欠 ' + c.sym + fmtMoney(orderBalance(o)) + ' Owing</span>'
+          : (orderTotal(o) > 0 ? '<span class="pay-paid-off">已付清 Paid in full</span>' : '')) +
         '<span>交货 Delivery ' + esc(o.delivery_date || '—') + '</span></span></button>';
     }
     function bindHome(){
@@ -1895,8 +1971,13 @@
         delivery_date: deliv, currency: document.getElementById('currency').value,
         deposit: num(document.getElementById('deposit').value),
         status: 'pending', created_by: myName(), created_at: Date.now(), updated_at: Date.now(),
-        items: JSON.parse(JSON.stringify(formItems)), patterns: [], _dirty: true
+        items: JSON.parse(JSON.stringify(formItems)), patterns: [], payments: [], _dirty: true
       };
+      /* 下单填的订金自动算第一笔付款 */
+      if (order.deposit > 0) order.payments = [{ id: uid(), amount: order.deposit, currency: curIso(order.currency),
+        rate: 1, converted: order.deposit, date: todayStr(), method: 'cash',
+        received_by: (S.session && S.session.user && S.session.user.id) || '', received_by_name: myName(),
+        remark: '', receipt_key: '', receipt_name: '', created_at: Date.now(), is_deposit: true, _local: true }];
       S.orders.push(order); saveOrders(); renderSyncbar();
       toast('订单已保存 Order saved · ' + order.order_no);
       go('detail', order.id);
@@ -1970,13 +2051,14 @@
       newData.currency = document.getElementById('currency').value;
       newData.deposit = num(document.getElementById('deposit').value);
       newData.items = JSON.parse(JSON.stringify(formItems));
+      syncDepositPayment(newData);
       var summary = buildChangesSummary(o, newData);
       if (!summary) { toast('没有改动，和原订单一样 Nothing changed'); return; }
       if (can('approve')) {
         /* 直接保存：写回本机订单（并同步客户名单里的姓名/公司/电话），上传后生效到服务器 */
         o.customer_name = name; o.company = company; o.phone = phone;
         o.delivery_date = deliv; o.currency = newData.currency; o.deposit = newData.deposit;
-        o.items = newData.items;
+        o.items = newData.items; o.payments = newData.payments;
         o.updated_at = Date.now(); o._dirty = true;
         var cust = o.customer_id ? findCustomer(o.customer_id) : null;
         if (cust) { cust.name = name; cust.company = company; cust.phone = phone; cust.updated_at = Date.now(); cust._dirty = true; saveCustomers(); }
@@ -2080,7 +2162,8 @@
         kv('交货日期 Delivery', esc(o.delivery_date || '—')) + kv('接单人 Taken by', esc(o.created_by || '—')) +
         kv('下单日期 Ordered', o.created_at ? dateOf(o.created_at) : '—') + kv('币种 Currency', c.label) +
         kv('总件数 Total qty', orderQty(o) + ' 件') + kv('总金额 Total', c.sym + fmtMoney(orderTotal(o))) +
-        kv('订金 Deposit', c.sym + fmtMoney(o.deposit)) + kv('尾款 Balance', c.sym + fmtMoney(orderBalance(o))) +
+        kv('已收 Paid', c.sym + fmtMoney(paidTotal(o))) +
+        kv('还欠 Owing', orderBalance(o) > 0.005 ? '<span class="pay-owed">' + c.sym + fmtMoney(orderBalance(o)) + '</span>' : '<span class="pay-paid-off">已付清 Paid in full</span>') +
         '</div>';
       /* status change：服务器要求 bulk.edit 才能改状态或提交状态审批，
          只有 view 权限的账号点了必然被拒，所以不显示这排按钮 */
@@ -2089,6 +2172,7 @@
           STATUSES.map(function(s){ return '<button class="btn small" data-chstatus="' + s.code + '" ' + (o.status === s.code ? 'disabled style="opacity:.45"' : '') + '>' + s.zh + ' ' + s.en + '</button>'; }).join('') + '</div></div>';
       }
       h += '</div>';
+      h += paymentCardHTML(o, p);
       /* items */
       (o.items || []).forEach(function(it, ii){ h += detailItemHTML(o, it, ii, p); });
       /* patterns */
@@ -2190,6 +2274,17 @@
           toast('用量已保存，预留已更新 Usage saved');
         };
       });
+      var bpay = document.getElementById('btnAddPayment');
+      if (bpay) bpay.onclick = function(){ showPaymentDialog(o); };
+      Array.prototype.forEach.call(document.querySelectorAll('[data-pay-delete]'), function(b){
+        b.onclick = function(){ deletePayment(o, b.getAttribute('data-pay-delete')); };
+      });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-pay-receipt]'), function(b){
+        b.onclick = function(){
+          var pay = paymentsOf(o).filter(function(x){ return x.id === b.getAttribute('data-pay-receipt'); })[0];
+          if (pay) viewReceipt(pay);
+        };
+      });
       var dbo = document.getElementById('btnDeleteOrder');
       if (dbo) dbo.onclick = function(){ showDeleteDialog(o); };
       var pf = document.getElementById('patternFile');
@@ -2209,6 +2304,252 @@
           });
         };
       });
+    }
+
+
+    /* ============================== payments 收款记录 ==============================
+       付款随订单 JSON 手动一键上传同步；删已上传的付款走服务端审批
+       （POST /api/bulk/:id/payments/:paymentId/delete-request，
+       批准人直接删、普通文员申请），未上传的本地付款可直接删。
+       汇率：open.er-api.com 免费接口（以 USD 为基准交叉换算），
+       缓存 localStorage，每天更新；网不好用上次汇率并标日期，
+       完全没有汇率时手填，绝不卡住收款。 */
+    function fetchPaymentDeleteRequests(){
+      if (!S.session) return Promise.resolve();
+      return apiFetch('/api/bulk/payment-delete-requests').then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(j){ if (j) S.paymentDeleteRequests = j.requests || []; })
+        .catch(function(){});
+    }
+    function pendingPaymentDeleteFor(orderId, paymentId){
+      var found = null;
+      (S.paymentDeleteRequests || []).forEach(function(r){
+        if (r && r.order_id === orderId && String(r.payment_id) === String(paymentId) && editReqStatus(r) === 'pending') found = r;
+      });
+      return found;
+    }
+    function paymentCardHTML(o, p){
+      var c = curObj(o.currency);
+      var total = orderTotal(o), paid = paidTotal(o), owed = total - paid;
+      var h = '<div class="card"><h2>收款记录 <small>Payments</small></h2>' +
+        '<div class="pay-summary">' +
+        '<div><span class="lab">总价 Total</span><span class="tv">' + c.sym + fmtMoney(total) + '</span></div>' +
+        '<div><span class="lab">已收 Paid</span><span class="tv">' + c.sym + fmtMoney(paid) + '</span></div>' +
+        '<div><span class="lab">还欠 Owing</span>' + (owed > 0.005
+          ? '<span class="tv pay-owed">' + c.sym + fmtMoney(owed) + '</span>'
+          : '<span class="tv pay-paid-off">已付清 Paid in full</span>') + '</div>' +
+        '<span style="flex:1"></span>' +
+        ((p.edit || p.approve) ? '<button class="btn primary" id="btnAddPayment" type="button">付款 Payment</button>' : '') +
+        '</div>';
+      var list = paymentsOf(o).slice().sort(function(a, b){ return String(a.date || '').localeCompare(String(b.date || '')) || (a.created_at || 0) - (b.created_at || 0); });
+      if (!list.length) h += '<p class="muted" style="margin-top:10px">还没有收款记录 No payments yet</p>';
+      list.forEach(function(pay){
+        var pc = curByIso(pay.currency);
+        var foreign = pay.currency !== curIso(o.currency);
+        var pend = pendingPaymentDeleteFor(o.id, pay.id);
+        h += '<div class="pay-row">' +
+          (pay.receipt_data ? '<img class="receipt" data-pay-receipt="' + esc(pay.id) + '" src="' + pay.receipt_data + '" alt="收据 Receipt">'
+            : (pay.receipt_key ? '<button class="btn small receipt-btn" type="button" data-pay-receipt="' + esc(pay.id) + '">收据 Receipt</button>' : '')) +
+          '<span class="amt">' + pc.sym + fmtMoney(pay.amount) + ' ' + esc(pay.currency) + '</span>' +
+          (pay.is_deposit ? '<span class="status producing">订金 Deposit</span>' : '') +
+          (pend ? '<span class="status pending">删除待审批 Delete pending</span>' : '') +
+          '<span class="meta">' + esc(pay.date || '') + ' · ' + payMethodObj(pay.method).zh + ' ' + payMethodObj(pay.method).en +
+          (pay.received_by_name ? ' · 收款人 Received by ' + esc(pay.received_by_name) : '') +
+          (foreign ? '<br>汇率 Rate 1 ' + esc(pay.currency) + ' = ' + fmtMoney(pay.rate) + ' ' + curIso(o.currency) +
+            ' · 折合 Converted ' + c.sym + fmtMoney(pay.converted) : '') +
+          (pay.remark ? '<br>' + esc(pay.remark) : '') + '</span>' +
+          '<span style="flex:1"></span>' +
+          ((p.edit || p.approve) && !pend ? '<button class="btn small danger" type="button" data-pay-delete="' + esc(pay.id) + '">删除 Delete</button>' : '') +
+          '</div>';
+      });
+      h += '<p class="muted" style="margin-top:10px">付款保存在本机，点上方「一键上传服务器」后其他人才能看到。删已上传的付款要文员A / 老板 / 管理员审批。<br><span class="en">Payments sync with the one-tap upload. Deleting an uploaded payment needs approval.</span></p></div>';
+      return h;
+    }
+    function viewReceipt(pay){
+      if (pay.receipt_data) { showReceiptDialog(pay.receipt_data); return; }
+      if (pay.receipt_key && S.session) {
+        fetch(API + '/api/files/' + pay.receipt_key.split('/').map(encodeURIComponent).join('/'),
+          { headers: { 'Authorization': 'Bearer ' + S.session.token } })
+          .then(function(r){ return r.ok ? r.blob() : null; })
+          .then(function(b){
+            if (!b) { toast('收据加载失败 Receipt failed to load'); return; }
+            showReceiptDialog(URL.createObjectURL(b));
+          }).catch(function(){ toast('收据加载失败 Receipt failed to load'); });
+        return;
+      }
+      toast('收据不在本机，请登录后查看 Log in to view the receipt');
+    }
+    function showReceiptDialog(src){
+      var dlg = document.getElementById('dlg'); var box = document.getElementById('dlgIn');
+      box.innerHTML = '<h3>收据 Receipt</h3><img src="' + src + '" alt="收据 Receipt" style="width:100%;max-height:70vh;object-fit:contain;border-radius:10px">' +
+        '<div style="display:flex;gap:8px;margin-top:14px"><button class="btn" id="rcClose">关闭 Close</button></div>';
+      document.getElementById('rcClose').onclick = function(){ try { dlg.close(); } catch(e){} };
+      if (dlg.showModal) dlg.showModal();
+    }
+    /* ---- 汇率 ---- */
+    function loadFxCache(){ return load(LS.fx, null); }
+    function fetchFx(){
+      var cache = loadFxCache();
+      if (cache && cache.date === todayStr() && cache.rates) return Promise.resolve(cache);
+      return fetch('https://open.er-api.com/v6/latest/USD')
+        .then(function(r){ return r.ok ? r.json() : null; })
+        .then(function(j){
+          if (j && j.rates && j.rates.ZMW) {
+            var fresh = { date: todayStr(), rates: j.rates, fetched_at: Date.now() };
+            save(LS.fx, fresh);
+            return fresh;
+          }
+          return cache;
+        }).catch(function(){ return cache; });
+    }
+    /* 1 单位 payIso = 多少 orderIso（rates 以 USD 为基准交叉换算） */
+    function fxRate(fx, payIso, orderIso){
+      if (payIso === orderIso) return 1;
+      if (!fx || !fx.rates || !fx.rates[payIso] || !fx.rates[orderIso]) return 0;
+      return fx.rates[orderIso] / fx.rates[payIso];
+    }
+    function showPaymentDialog(o){
+      var dlg = document.getElementById('dlg'); var box = document.getElementById('dlgIn');
+      var orderIso = curIso(o.currency);
+      var owed = Math.max(0, orderBalance(o));
+      box.innerHTML = '<h3>付款 Payment · ' + esc(o.order_no) + '</h3>' +
+        '<p class="muted" style="margin:0 0 12px">还欠 Owing：<b class="pay-owed">' + curObj(o.currency).sym + fmtMoney(owed) + '</b> · 收款人 Received by：' + esc(myName()) + '</p>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap">' +
+        '<div class="field" style="flex:1 1 150px"><label>金额 Amount</label><input id="payAmount" type="number" min="0" step="0.01" inputmode="decimal" value="' + (owed > 0 ? owed : '') + '"></div>' +
+        '<div class="field" style="flex:1 1 150px"><label>币种 Currency</label><select id="payCurrency">' +
+          CURRENCIES.map(function(c){ return '<option value="' + c.iso + '"' + (c.iso === orderIso ? ' selected' : '') + '>' + c.label + '</option>'; }).join('') +
+        '</select></div></div>' +
+        '<div class="fx-box" id="fxBox" style="display:none"></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">' +
+        '<div class="field" style="flex:1 1 150px"><label>日期 Date</label><input id="payDate" type="date" value="' + todayStr() + '"></div>' +
+        '<div class="field" style="flex:1 1 150px"><label>方式 Method</label><select id="payMethod">' +
+          PAY_METHODS.map(function(m){ return '<option value="' + m.code + '">' + m.zh + ' ' + m.en + '</option>'; }).join('') +
+        '</select></div></div>' +
+        '<div class="field" style="margin-top:8px"><label>备注 Remark <span class="en">（可选 Optional）</span></label><input id="payRemark" type="text" maxlength="200"></div>' +
+        '<div class="field" style="margin-top:8px"><label>收据图片 Receipt photo <span class="en">（可选，可拍照或从相册选）</span></label>' +
+        '<input id="payReceipt" type="file" accept="image/*"></div>' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">' +
+        '<button class="btn primary" id="payOk">确认收款 Confirm</button><button class="btn" id="payNo">取消 Cancel</button></div>';
+      var fx = loadFxCache();
+      function updateFx(){
+        var payIso = document.getElementById('payCurrency').value;
+        var amt = num(document.getElementById('payAmount').value);
+        var fxBox = document.getElementById('fxBox');
+        if (payIso === orderIso) { fxBox.style.display = 'none'; fxBox.innerHTML = ''; return; }
+        var auto = fxRate(fx, payIso, orderIso);
+        var prev = document.getElementById('payRate');
+        var rateVal = prev && prev.getAttribute('data-pair') === payIso + '>' + orderIso && prev.value !== ''
+          ? prev.value : (auto ? String(Math.round(auto * 10000) / 10000) : '');
+        fxBox.style.display = '';
+        fxBox.innerHTML = '<div class="fx-line"><span>汇率 Rate：1 ' + payIso + ' =</span>' +
+          '<input id="payRate" type="number" min="0" step="0.0001" inputmode="decimal" data-pair="' + payIso + '>' + orderIso + '" value="' + esc(rateVal) + '" placeholder="手填汇率">' +
+          '<span>' + orderIso + '</span></div>' +
+          '<div class="fx-note" id="fxConverted"></div>' +
+          '<div class="fx-note">' + (fx && fx.rates
+            ? '实时汇率 ' + esc(fx.date || '') + ' 更新，可手动改，按改后的算。Live rate, editable.'
+            : '暂时拿不到实时汇率，请手动填汇率。No live rate — please enter the rate manually.') + '</div>';
+        var rateInp = document.getElementById('payRate');
+        function showConverted(){
+          var rate = num(rateInp.value);
+          document.getElementById('fxConverted').innerHTML = rate > 0
+            ? '折合 Converted：<b>' + curObj(o.currency).sym + fmtMoney(amt * rate) + '</b>（' + fmtMoney(amt) + ' ' + payIso + ' × ' + rate + '）'
+            : '填了汇率后自动算折合金额。Converted amount shows here.';
+        }
+        rateInp.oninput = showConverted;
+        showConverted();
+      }
+      document.getElementById('payCurrency').onchange = updateFx;
+      document.getElementById('payAmount').oninput = updateFx;
+      updateFx();
+      fetchFx().then(function(fresh){ if (fresh && fresh !== fx) { fx = fresh; updateFx(); } });
+      document.getElementById('payNo').onclick = function(){ try { dlg.close(); } catch(e){} };
+      document.getElementById('payOk').onclick = function(){
+        var amt = num(document.getElementById('payAmount').value);
+        var payIso = document.getElementById('payCurrency').value;
+        if (!(amt > 0)) { toast('请填付款金额 Enter the amount'); return; }
+        var rate = 1;
+        if (payIso !== orderIso) {
+          var rateInp = document.getElementById('payRate');
+          rate = rateInp ? num(rateInp.value) : 0;
+          if (!(rate > 0)) { toast('请填汇率 Enter the exchange rate'); return; }
+        }
+        var date = document.getElementById('payDate').value || todayStr();
+        var method = document.getElementById('payMethod').value;
+        var remark = document.getElementById('payRemark').value.trim().slice(0, 200);
+        var fileInp = document.getElementById('payReceipt');
+        var file = fileInp && fileInp.files && fileInp.files[0];
+        var okBtn = document.getElementById('payOk');
+        okBtn.disabled = true;
+        var done = function(ref){
+          var pay = { id: uid(), amount: amt, currency: payIso, rate: rate,
+            converted: Math.round(amt * rate * 100) / 100, date: date, method: method,
+            received_by: (S.session && S.session.user && S.session.user.id) || '',
+            received_by_name: myName(), remark: remark,
+            receipt_key: (ref && ref.key) || '', receipt_name: (ref && ref.name) || '',
+            created_at: Date.now(), is_deposit: false, _local: true };
+          if (ref && ref.data) pay.receipt_data = ref.data;
+          ensurePayments(o).push(pay);
+          o.updated_at = Date.now(); o._dirty = true;
+          saveOrders(); renderSyncbar();
+          try { dlg.close(); } catch(e){}
+          render();
+          toast('收款已记录，点「一键上传服务器」同步 Payment recorded — tap Upload to sync');
+        };
+        if (file) uploadFile(file, 'bulk').then(done).catch(function(){ done(null); });
+        else done(null);
+      };
+      if (dlg.showModal) dlg.showModal();
+    }
+    function deletePayment(o, paymentId){
+      var pay = paymentsOf(o).filter(function(x){ return x.id === paymentId; })[0];
+      if (!pay) return;
+      var pc = curByIso(pay.currency);
+      var label = pc.sym + fmtMoney(pay.amount) + ' ' + pay.currency;
+      /* 老订单合成的订金付款还没落进 payments[]：先落盘上传，
+         服务器上有这笔了才能走删除审批，免得绕过审批直接清订金 */
+      if (pay._synthetic && orderSynced(o)) {
+        ensurePayments(o);
+        o.updated_at = Date.now(); o._dirty = true; saveOrders(); renderSyncbar(); render();
+        toast('这笔订金先点「一键上传服务器」，上传后再删（删付款要审批）Upload first, then delete — payment deletion needs approval');
+        return;
+      }
+      /* 未上传的本地付款：直接删本机，不走审批 */
+      if (!orderSynced(o) || pay._local || pay._synthetic) {
+        if (!confirm('删除这笔付款 ' + label + '？这笔还没上传，只删本机。Delete this payment? It was never uploaded.')) return;
+        o.payments = ensurePayments(o).filter(function(x){ return x.id !== paymentId; });
+        if (pay.is_deposit) o.deposit = 0;
+        o.updated_at = Date.now(); o._dirty = true;
+        saveOrders(); renderSyncbar(); render();
+        toast('已删除本机付款 Deleted from this device');
+        return;
+      }
+      var approver = can('approve');
+      if (!confirm(approver
+        ? '删除这笔付款 ' + label + '？你有审批权限，确认后立即删除。Delete this payment now?'
+        : '申请删除这笔付款 ' + label + '？要文员A / 老板 / 管理员批准后才会删除。Request deletion? Approval required.')) return;
+      apiFetch('/api/bulk/' + encodeURIComponent(o.id) + '/payments/' + encodeURIComponent(paymentId) + '/delete-request',
+        { method:'POST', body: JSON.stringify({ reason: '' }) })
+        .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok:r.ok, status:r.status, j:j }; }); })
+        .then(function(res){
+          if (res.ok && res.j.applied) {
+            o.payments = ensurePayments(o).filter(function(x){ return x.id !== paymentId; });
+            if (pay.is_deposit) o.deposit = 0;
+            saveOrders(); render();
+            toast('付款已删除 Payment deleted');
+            pullAll(false);
+            return;
+          }
+          if (res.ok) {
+            toast('已提交删除申请，批准后这笔付款才会删除 Submitted — deletion needs approval');
+            fetchPaymentDeleteRequests().then(function(){ render(); });
+            return;
+          }
+          var j = res.j || {};
+          if (j.error === 'request_pending') { toast('这笔付款已有一笔删除申请在等审批 A delete request is already pending'); fetchPaymentDeleteRequests().then(function(){ render(); }); return; }
+          if (res.status === 404) { toast('服务器上没有这笔付款：先点「一键上传服务器」再删 Upload the order first, then delete'); return; }
+          var why = j.detail || j.error || '';
+          toast(why ? ('提交失败：' + why + ' Submit failed') : '提交失败，请检查网络后重试 Submit failed');
+        })
+        .catch(function(){ toast('提交失败，请检查网络后重试 Submit failed'); });
     }
 
     /* ============================== delete order & delete approvals ==============================
@@ -2312,7 +2653,8 @@
       var list = S.serverRequests || [];
       var erList = (S.editRequests || []).filter(function(r){ return editReqStatus(r) === 'pending'; });
       var drList = (S.deleteRequests || []).filter(function(r){ return editReqStatus(r) === 'pending'; });
-      if (!list.length && !erList.length && !drList.length) h += '<div class="empty">没有待审批的申请。No pending requests.</div>';
+      var prList = (S.paymentDeleteRequests || []).filter(function(r){ return editReqStatus(r) === 'pending'; });
+      if (!list.length && !erList.length && !drList.length && !prList.length) h += '<div class="empty">没有待审批的申请。No pending requests.</div>';
       list.forEach(function(r){
         var o = findOrder(r.order_id);
         h += '<div class="req-row"><b>' + esc(r.order_no || (o ? o.order_no : '')) + '</b> · ' + esc(o ? o.customer_name : '') +
@@ -2328,6 +2670,17 @@
           '<br>申请<b>删除订单</b> Delete order' + (r.reason ? '：' + esc(r.reason) : '') +
           '<br><span class="muted">申请人 Requested by ' + esc(requesterName(r)) + ' · ' + (r.created_at ? new Date(r.created_at).toLocaleString() : '') + ' · 批准后订单立即删除，列表刷新后消失</span>' +
           '<div class="acts"><button class="btn primary small" data-del-approve="' + r.id + '">批准删除 Approve delete</button><button class="btn danger small" data-del-reject="' + r.id + '">驳回 Reject</button>' +
+          (o ? '<button class="btn small" onclick="go(\'detail\',\'' + o.id + '\')">看订单 View</button>' : '') + '</div></div>';
+      });
+      prList.forEach(function(r){
+        var o = findOrder(r.order_id);
+        var pay = r.payment || {};
+        var pc = curByIso(pay.currency);
+        h += '<div class="req-row"><b>' + esc(r.order_no || (o ? o.order_no : '')) + '</b> · ' + esc(o ? o.customer_name : '') +
+          '<br>申请<b>删除付款</b> Delete payment：<b>' + pc.sym + fmtMoney(pay.amount) + ' ' + esc(pay.currency || '') + '</b>' +
+          (pay.date ? ' · ' + esc(pay.date) : '') + (r.reason ? ' · ' + esc(r.reason) : '') +
+          '<br><span class="muted">申请人 Requested by ' + esc(requesterName(r)) + ' · ' + (r.created_at ? new Date(r.created_at).toLocaleString() : '') + ' · 批准后这笔付款立即删除</span>' +
+          '<div class="acts"><button class="btn primary small" data-paydel-approve="' + r.id + '">批准删除 Approve delete</button><button class="btn danger small" data-paydel-reject="' + r.id + '">驳回 Reject</button>' +
           (o ? '<button class="btn small" onclick="go(\'detail\',\'' + o.id + '\')">看订单 View</button>' : '') + '</div></div>';
       });
       erList.forEach(function(r){
@@ -2361,6 +2714,18 @@
       }
       Array.prototype.forEach.call(document.querySelectorAll('[data-del-approve]'), function(b){ b.onclick = function(){ actDelete(b.getAttribute('data-del-approve'), true); }; });
       Array.prototype.forEach.call(document.querySelectorAll('[data-del-reject]'), function(b){ b.onclick = function(){ actDelete(b.getAttribute('data-del-reject'), false); }; });
+      function actPayDelete(id, ok){
+        apiFetch('/api/bulk/payment-delete-requests/' + encodeURIComponent(id) + (ok ? '/approve' : '/reject'), { method:'POST', body:'{}' })
+          .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok:r.ok, j:j }; }); })
+          .then(function(res){
+            if (!res.ok) { var j = res.j || {}; var why = j.detail || j.error || ''; toast(why ? ('操作失败：' + why + ' Failed') : '操作失败 Failed'); return; }
+            toast(ok ? '已批准删除，付款已删除 Payment delete approved' : '已驳回 Rejected');
+            fetchPaymentDeleteRequests().then(function(){ return pullAll(false); });
+          })
+          .catch(function(){ toast('操作失败 Failed'); });
+      }
+      Array.prototype.forEach.call(document.querySelectorAll('[data-paydel-approve]'), function(b){ b.onclick = function(){ actPayDelete(b.getAttribute('data-paydel-approve'), true); }; });
+      Array.prototype.forEach.call(document.querySelectorAll('[data-paydel-reject]'), function(b){ b.onclick = function(){ actPayDelete(b.getAttribute('data-paydel-reject'), false); }; });
     }
 
     /* ============================== production sheet 排产单 ============================== */
@@ -2393,7 +2758,7 @@
           '<tr><td class="c">件数 Qty</td>' + keys.map(function(k){ return '<td class="c">' + num(it.sizes[k]) + '</td>'; }).join('') + '<td class="c"><b>' + qty + '</b></td></tr></table>';
       });
       h += '<div class="meta"><span>总件数 Total qty：<b>' + orderQty(o) + ' 件</b></span><span>币种 Currency：' + c.label + '</span>' +
-        '<span>总金额 Total：' + c.sym + fmtMoney(orderTotal(o)) + '</span><span>订金 Deposit：' + c.sym + fmtMoney(o.deposit) + '</span><span>尾款 Balance：' + c.sym + fmtMoney(orderBalance(o)) + '</span></div>';
+        '<span>总金额 Total：' + c.sym + fmtMoney(orderTotal(o)) + '</span><span>已收 Paid：' + c.sym + fmtMoney(paidTotal(o)) + '</span><span>还欠 Owing：' + c.sym + fmtMoney(Math.max(0, orderBalance(o))) + '</span></div>';
       return h;
     }
     function fabricTextPlain(f){ if (!f) return '—'; return f.source === 'own' ? '客户自带：' + (f.name || '') : f.source === 'library' ? '款式库面料：' + (f.name || '') : (f.name || '') + (f.code ? '（' + f.code + '）' : '') + (f.usage ? ' · 用量 ' + f.usage + (f.usage_unit || f.unit || '') : ''); }
