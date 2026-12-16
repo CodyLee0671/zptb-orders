@@ -902,7 +902,7 @@
         var cat = catOf(d, it), sub = subOf(cat, it);
         var nameParts = []; if (nmOf(sub)) nameParts.push(nmOf(sub)); if (it.name) nameParts.push(it.name);
         var catName = it.category || it.kind_name || it.type || (cat ? ((cat.kind === 'fabric' && nmOf(cat).indexOf('布') < 0 ? '布料 ' : '') + nmOf(cat)) : '');
-        return { code: it.code || '', name: nameParts.join(' · '), unit: it.unit || '', category: catName, qty: g.qty === null ? 0 : g.qty };
+        return { code: it.code || '', name: nameParts.join(' · '), unit: it.unit || '', category: catName, qty: g.qty === null ? 0 : g.qty, gsm: it.gsm || '', width: it.width || '', roll_meters: it.roll_meters || '' };
       }).filter(function(x){ return x.name || x.code; });
       saveStock();
     }
@@ -1188,6 +1188,12 @@
       var out = []; (o.items || []).forEach(function(it){ var ct = String(it.category || '').trim(); if (ct && out.indexOf(ct) < 0) out.push(ct); });
       return out;
     }
+    function isOverdue(o){
+      if (!o || o.status === 'delivered' || !o.delivery_date) return false;
+      var today = new Date(); today.setHours(0,0,0,0);
+      var due = new Date(String(o.delivery_date).slice(0,10) + 'T00:00:00');
+      return !isNaN(due.getTime()) && due < today;
+    }
     function orderRowHTML(o){
       var st = statusObj(o.status); var c = curObj(o.currency);
       var nos = orderStyleNos(o), cats = orderCategories(o);
@@ -1195,7 +1201,8 @@
         '<span class="r1"><span class="no">' + esc(o.order_no) + '</span><span class="cust">' + esc(o.customer_name) + '</span>' +
         '<span class="status ' + o.status + '">' + st.zh + ' ' + st.en + '</span>' + (o._dirty ? '<span class="muted">· 待上传</span>' : '') +
         (pendingEditFor(o.id) ? '<span class="status pending">修改待审批 Edit pending</span>' : '') +
-        (pendingDeleteFor(o.id) ? '<span class="status pending">删除待审批 Delete pending</span>' : '') + '</span>' +
+        (pendingDeleteFor(o.id) ? '<span class="status pending">删除待审批 Delete pending</span>' : '') +
+        (isOverdue(o) ? '<span class="status" style="background:#c0392b;color:#fff">已逾期 Overdue</span>' : '') + '</span>' +
         '<span class="r2">' + (nos.length ? '<span><b>款号 Style No. ' + esc(nos.join('、')) + '</b></span>' : '') +
         (cats.length ? '<span>' + esc(cats.map(bilingualLabel).join('、')) + '</span>' : '') +
         '<span>' + esc(o.company || '') + '</span><span>' + esc(o.phone || '') + '</span>' +
@@ -1424,6 +1431,7 @@
       h += '<h2 style="margin-top:12px">' + esc(st.name) + '</h2>';
       h += '<div class="kv">' +
         kv('款号 Style No.', esc(st.style_no)) +
+        (st.fabric_per_piece != null && st.fabric_per_piece !== '' ? kv('单件用量 Fabric/piece', esc(st.fabric_per_piece) + ' 米 m') : '') +
         kv('类别 Category', esc(bilingualLabel(st.category) || '—')) +
         kv('面料 Fabric', esc(st.fabric || '—')) +
         kv('辅料 Accessories', esc(st.accessories || '—')) +
@@ -1496,7 +1504,7 @@
       var st = isEdit ? findStyleById(param.styleId) : null;
       if (isEdit && !st) return '<div class="view-head">' + backBtn('styles','返回款式库 Styles') + '</div><div class="empty">款式不存在 Style not found</div>';
       if (!canWriteStyles()) return '<div class="view-head">' + backBtn('styles','返回款式库 Styles') + '</div><div class="banner err"><b>只有文员A和管理员能编辑款式库。</b><br>Only Clerk A and admins can edit the style library.</div>';
-      st = st || { style_no:'', name:'', category:'', fabric:'', accessories:'', customer:'', company:'', remark:'', default_price:'', currency:'K', active:true, pattern_files:[] };
+      st = st || { style_no:'', name:'', category:'', fabric:'', accessories:'', customer:'', company:'', remark:'', default_price:'', currency:'K', fabric_per_piece:'', active:true, pattern_files:[] };
       var h = '<div class="view-head">' + backBtn('styles','返回款式库 Styles') +
         '<h1>' + (isEdit ? '编辑款式' : '添加款式') + '<small>' + (isEdit ? 'EDIT STYLE' : 'ADD STYLE') + '</small></h1></div>';
       h += '<form id="styleForm"><div class="card"><div class="grid">';
@@ -1512,6 +1520,7 @@
       h += fieldHTML('sfAcc','辅料 Accessories','text', st.accessories, false, 'placeholder="例：拉链、纽扣、织带"');
       h += fieldHTML('sfCustomer','客户姓名 Customer','text', st.customer, false, 'placeholder="例：Mary Banda"');
       h += fieldHTML('sfCompany','公司 Company','text', st.company, false, 'placeholder="例：ABC School"');
+      h += fieldHTML('sfFabricPerPiece','单件用量（米）Fabric per piece (m)','number', st.fabric_per_piece == null ? '' : st.fabric_per_piece, false, 'min="0" step="0.01" inputmode="decimal" placeholder="可选，下单时估算布料用 Optional, for fabric estimate"');
       h += fieldHTML('sfPrice','默认单价 Default price','number', st.default_price == null ? '' : st.default_price, false, 'min="0" step="0.01" inputmode="decimal" placeholder="下单时自动带出，可改"');
       h += '<div class="field"><label>币种 Currency</label><select id="sfCurrency">' +
         CURRENCIES.map(function(c){ return '<option value="' + c.code + '"' + (c.code === (st.currency || 'K') ? ' selected' : '') + '>' + c.label + '</option>'; }).join('') + '</select></div>';
@@ -1589,6 +1598,7 @@
           customer: val('sfCustomer'), company: val('sfCompany'),
           remark: val('sfRemark'),
           default_price: val('sfPrice') === '' ? null : num(val('sfPrice')),
+          fabric_per_piece: val('sfFabricPerPiece') === '' ? null : num(val('sfFabricPerPiece')),
           currency: document.getElementById('sfCurrency').value,
           photo_key: styleFormState.photo ? styleFormState.photo.key : null,
           photo_name: styleFormState.photo ? styleFormState.photo.name : '',
@@ -1751,6 +1761,87 @@
       return '<span class="' + (st.active ? 'ok' : 'warn') + '">款式库：' + esc(st.name) +
         (st.active ? '' : '（已停用 Inactive）') + '</span>';
     }
+
+    /* 布料估算（只显示、不拦截下单、不写回任何人填的数据）：
+       单件用量优先级 款式库人填 > 历史订单已填用量反推 > 类别默认估，
+       后两者标明「估算」。库存换算：米直接比；码×0.9144；公斤用
+       克重+门幅换算米；卷用每卷米数，没填就提示需填、不乱比。 */
+    var FABRIC_DEFAULT_PER_PIECE = [
+      [/t恤|t-shirt|tee/i, 0.8], [/衬衫|衬衣|shirt/i, 1.5],
+      [/西装|西服|suit|jacket/i, 3], [/裤|trouser|pants/i, 1.2],
+      [/裙|dress|skirt/i, 2], [/校服|school/i, 1.5],
+      [/军队|军装|military/i, 2.5], [/礼服|ceremonial/i, 3],
+      [/卫衣|hoodie/i, 1.5], [/夹克/i, 2]
+    ];
+    function fabricPerPiece(it){
+      var st = it.style_no ? findStyleByNo(it.style_no) : null;
+      if (st && num(st.fabric_per_piece) > 0)
+        return { per: num(st.fabric_per_piece), source: 'library' };
+      if (it.style_no) {
+        var totUsage = 0, totQty = 0;
+        S.orders.forEach(function(o){
+          (o.items || []).forEach(function(x){
+            if (String(x.style_no || '').trim().toLowerCase() !==
+                String(it.style_no).trim().toLowerCase()) return;
+            var u = x.fabric ? num(x.fabric.usage) : 0;
+            var unit = x.fabric ? String(x.fabric.usage_unit || x.fabric.unit || '') : '';
+            var q = itemQty(x);
+            if (u > 0 && q > 0 && /米|m\b|meter|metre/i.test(unit || '米')) {
+              totUsage += u; totQty += q;
+            }
+          });
+        });
+        if (totQty > 0 && totUsage > 0)
+          return { per: totUsage / totQty, source: 'history' };
+      }
+      var hay = String(it.category || '') + ' ' + String(it.style || '');
+      for (var i = 0; i < FABRIC_DEFAULT_PER_PIECE.length; i++)
+        if (FABRIC_DEFAULT_PER_PIECE[i][0].test(hay))
+          return { per: FABRIC_DEFAULT_PER_PIECE[i][1], source: 'category' };
+      return null;
+    }
+    function stockMetres(st){
+      if (!st) return null;
+      var qty = num(st.qty), unit = String(st.unit || '');
+      if (/码|yard/i.test(unit)) return qty * 0.9144;
+      if (/公斤|kg/i.test(unit)) {
+        var gsm = num(st.gsm), widthCm = num(st.width);
+        if (gsm > 0 && widthCm > 0) return qty * 1000 / (gsm * widthCm / 100);
+        return null;
+      }
+      if (/卷|roll/i.test(unit)) {
+        return num(st.roll_meters) > 0 ? qty * num(st.roll_meters) : null;
+      }
+      if (/米|^m$|meter|metre/i.test(unit)) return qty;
+      return null;
+    }
+    function fabricEstimateHTML(it){
+      var qty = itemQty(it);
+      if (!qty) return '';
+      var est = fabricPerPiece(it);
+      if (!est) return '';
+      var need = est.per * qty;
+      var srcTxt = est.source === 'library'
+        ? '按款式库单件用量 ' + fmtMoney(est.per) + ' 米/件'
+        : est.source === 'history'
+          ? '按历史订单用量反推约 ' + fmtMoney(Math.round(est.per * 100) / 100) + ' 米/件（估算 Estimate）'
+          : '按类别默认约 ' + fmtMoney(est.per) + ' 米/件（估算 Estimate，款式库填了单件用量后按填写值）';
+      var h = '预计需要布料约 <b>' + fmtMoney(Math.round(need * 10) / 10) + ' 米</b>（' + srcTxt + '）';
+      if (it.fabric && it.fabric.source === 'warehouse' && it.fabric.code) {
+        var st = stockByCode(it.fabric.code);
+        var metres = stockMetres(st);
+        if (st && metres !== null) {
+          var avail = metres - reservedQty(it.fabric.code);
+          h += ' · 仓库可用约 ' + fmtMoney(Math.round(avail * 10) / 10) + ' 米' +
+            (avail < need ? ' · <span class="low">可能不够 May be short</span>' : ' · 够用 Enough');
+        } else if (st && /卷|roll/i.test(String(st.unit || ''))) {
+          h += ' · 仓库按卷记，填了每卷米数才能比够不够（仓储系统物料里填）';
+        } else if (st) {
+          h += ' · 仓库单位 ' + esc(st.unit || '') + ' 无法换算成米，未比较';
+        }
+      }
+      return h + '。只作参考，不影响下单。For reference only.';
+    }
     function itemHTML(it, idx){
       var fab = it.fabric;
       var h = '<div class="item-block" data-item="' + idx + '"><div class="item-head"><span class="no">第 ' + (idx+1) + ' 款 <span class="en">Style ' + (idx+1) + '</span></span><span style="flex:1"></span>' +
@@ -1791,7 +1882,8 @@
         h += '<div class="size-cell"><span class="sz">' + esc(sz) + '</span><input type="number" min="0" inputmode="numeric" data-size="' + esc(sz) + '" value="' + esc(it.sizes[sz] || '') + '" placeholder="0"></div>';
       });
       h += '</div><div class="muted" style="margin-top:6px">需要新码数（如 2XS）？在工作台「设置」里添加，添加后这里就能选。Need a new size? Add it in the Workbench Settings.</div>';
-      h += '<div class="muted" style="margin-top:6px">这一款共 <b data-itemqty>0</b> 件 Total for this style</div>';
+      h += '<div class="muted" style="margin-top:6px">这一款共 <b data-itemqty>' + itemQty(it) + '</b> 件 Total for this style</div>';
+      h += '<div class="stock-info" data-fabric-estimate style="margin-top:6px">' + fabricEstimateHTML(it) + '</div>';
       /* price / craft / files */
       h += '<div class="grid" style="margin-top:10px"><div class="field"><label>单价 Unit price</label><input type="number" min="0" step="0.01" inputmode="decimal" data-f="unit_price" value="' + esc(it.unit_price) + '"></div></div>';
       h += '<div class="field" style="margin-top:10px"><label>工艺说明 Craft / print notes <span class="en">印花/刺绣的位置、大小、颜色等</span></label><textarea data-f="craft" placeholder="例：胸前印 logo，宽 25cm，白色">' + esc(it.craft) + '</textarea></div>';
@@ -1923,7 +2015,15 @@
       var idx = num(block.getAttribute('data-item')); var el = block.querySelector('[data-itemqty]');
       if (el && formItems[idx]) el.textContent = itemQty(formItems[idx]);
     }
+    function refreshFabricEstimates(){
+      Array.prototype.forEach.call(document.querySelectorAll('[data-item]'), function(block){
+        var idx = num(block.getAttribute('data-item'));
+        var box = block.querySelector('[data-fabric-estimate]');
+        if (box && formItems[idx]) box.innerHTML = fabricEstimateHTML(formItems[idx]);
+      });
+    }
     function updateTotals(){
+      refreshFabricEstimates();
       var box = document.getElementById('totalsBox'); if (!box) return;
       collectItemsSilent();
       var cur = curObj(document.getElementById('currency') ? document.getElementById('currency').value : 'K');
@@ -2948,7 +3048,7 @@
     msgsEl.scrollTop = msgsEl.scrollHeight;
     return d;
   }
-  var CHIPS = ['怎么录付款？', '哪些订单快到期了？', 'How do I record a payment?', 'Which orders are due soon?'];
+  var CHIPS = ['怎么录付款？', '交货风险分析', '报价参考', '异常订单', '呆滞库存', '补货建议', '扣分趋势', 'How do I record a payment?', 'Delivery risk analysis', 'Quote reference', 'Abnormal orders', 'Slow-moving stock', 'Replenishment advice', 'FSA deduction trend'];
   CHIPS.forEach(function (c) {
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'zptb-ai-chip'; b.textContent = c;
