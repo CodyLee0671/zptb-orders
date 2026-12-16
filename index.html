@@ -518,6 +518,20 @@
       return { view:p.view===true, create:p.create===true, edit:p.edit===true, approve:p.approve===true, export:p.export===true, payment_view:pv, payment_add:pa };
     }
     function can(k){ return bulkPerms()[k] === true; }
+    /* 审批权限五项（工作台账号管理里逐人勾）：本站用 bulk_edit
+       （订单修改+状态审批）、bulk_delete（大货删除）、
+       payment_delete（付款删除）。旧缓存没有 approve 组时按服务器
+       推导：有 bulk.approve 的人默认开。 */
+    function approvePerms(){
+      var all = (S.session && S.session.perms) || (S.session && S.session.user && S.session.user.permissions) || {};
+      var a = all.approve || {};
+      var derived = can('approve');
+      function pick(k){ return typeof a[k] === 'boolean' ? a[k] : derived; }
+      return { delete:pick('delete'), edit:pick('edit'), bulk_edit:pick('bulk_edit'),
+               bulk_delete:pick('bulk_delete'), payment_delete:pick('payment_delete') };
+    }
+    function canApprove(k){ return approvePerms()[k] === true; }
+    function canAnyBulkApprove(){ var a = approvePerms(); return a.bulk_edit || a.bulk_delete || a.payment_delete; }
 
     /* ============================== 页眉通知铃铛 ==============================
        账号显示与退出登录只在工作台出现；本站页眉只有系统名称、铃铛和工作台入口。
@@ -962,7 +976,7 @@
       jobs.push(fetchRequests());
       jobs.push(fetchEditRequests());
       jobs.push(fetchDeleteRequests());
-      if (can('payment_view') || can('approve')) jobs.push(fetchPaymentDeleteRequests());
+      if (can('payment_view') || canApprove('payment_delete')) jobs.push(fetchPaymentDeleteRequests());
       return Promise.all(jobs).then(function(){
         /* 有任何一张表拉失败就如实说失败：不更新「上次拉取」时间，也不弹成功提示，
            免得用户以为数据是最新的（之前失败也报已拉取最新数据） */
@@ -1154,10 +1168,13 @@
 
     /* ============================== home ============================== */
     function pendingApprovalCount(){
-      var n = S.serverRequests ? S.serverRequests.length : 0;
-      (S.editRequests || []).forEach(function(r){ if (editReqStatus(r) === 'pending') n++; });
-      (S.deleteRequests || []).forEach(function(r){ if (editReqStatus(r) === 'pending') n++; });
-      (S.paymentDeleteRequests || []).forEach(function(r){ if (editReqStatus(r) === 'pending') n++; });
+      var n = 0;
+      if (canApprove('bulk_edit')) {
+        n += S.serverRequests ? S.serverRequests.length : 0;
+        (S.editRequests || []).forEach(function(r){ if (editReqStatus(r) === 'pending') n++; });
+      }
+      if (canApprove('bulk_delete')) (S.deleteRequests || []).forEach(function(r){ if (editReqStatus(r) === 'pending') n++; });
+      if (canApprove('payment_delete')) (S.paymentDeleteRequests || []).forEach(function(r){ if (editReqStatus(r) === 'pending') n++; });
       return n;
     }
     function homeHTML(){
@@ -1170,7 +1187,7 @@
       }
       h += '<button class="entry" id="eStyles"><span class="t">款式库 <span class="arr">›</span></span><span class="d">Style Library — 工厂能做的款，搜款号选款直接下单' + (styleLib.all.length ? '（共 ' + styleLib.all.length + ' 款）' : '') + '</span></button>';
       h += '<button class="entry" id="eList"><span class="t">查订单 <span class="arr">›</span></span><span class="d">Search Orders — 按客户 / 电话 / 单号查，点开可补用量、传纸样、改状态、编辑订单、申请删除</span></button>';
-      if (p.approve) h += '<button class="entry" id="eAppr"><span class="t">待审批 ' + (ap ? '<span class="badge">' + ap + '</span>' : '') + ' <span class="arr">›</span></span><span class="d">Approvals — 文员提交的订单状态变更、订单修改、删除和付款删除申请</span></button>';
+      if (canAnyBulkApprove()) h += '<button class="entry" id="eAppr"><span class="t">待审批 ' + (ap ? '<span class="badge">' + ap + '</span>' : '') + ' <span class="arr">›</span></span><span class="d">Approvals — 文员提交的订单状态变更、订单修改、删除和付款删除申请</span></button>';
       h += '</div>';
       var recent = S.orders.slice().sort(function(a, b){ return (b.created_at||0) - (a.created_at||0); }).slice(0, 5);
       if (recent.length) {
@@ -1660,7 +1677,7 @@
       var sub = isEdit ? ('EDIT ORDER · ' + esc(eo.order_no) + ' · 订单号和接单人不能改 Order no. &amp; taken-by cannot be changed')
         : ((isOld ? 'EXISTING CUSTOMER ORDER' : 'NEW CUSTOMER ORDER') + ' · 一张订单可以下很多款');
       var h = '<div class="view-head">' + head + '<h1>' + title + '<small>' + sub + '</small></h1></div>';
-      if (isEdit && !can('approve') && eo._dirty) h += '<div class="banner warn">这个订单还有没上传到服务器的修改，提交编辑审批前要先点上方「一键上传服务器」。<br><span class="en">This order has changes not yet uploaded — tap Upload above before submitting an edit for approval.</span></div>';
+      if (isEdit && !canApprove('bulk_edit') && eo._dirty) h += '<div class="banner warn">这个订单还有没上传到服务器的修改，提交编辑审批前要先点上方「一键上传服务器」。<br><span class="en">This order has changes not yet uploaded — tap Upload above before submitting an edit for approval.</span></div>';
       h += '<form id="ordForm"><div class="card"><h2>客户信息 <small>Customer</small></h2><div class="grid">';
       h += fieldHTML('custName','客户姓名 Name','text', fName, true, 'placeholder="例：John Banda" aria-label="客户姓名 Name"');
       h += fieldHTML('custCompany','公司 Company','text', fCompany, false, 'placeholder="例：ABC School" aria-label="公司 Company"');
@@ -1688,8 +1705,8 @@
       h += '<button type="button" class="btn block" id="addItem">＋ 再加一款 Add another style</button>';
       h += '<div class="card" style="margin-top:14px"><h2>订单合计 <small>Totals</small></h2><div class="totals" id="totalsBox"></div></div>';
       if (isEdit) {
-        h += '<button type="submit" class="btn primary block" style="min-height:52px;font-size:17px">' + (can('approve') ? '保存修改 Save changes' : '提交审批 Submit for approval') + '</button>';
-        h += can('approve')
+        h += '<button type="submit" class="btn primary block" style="min-height:52px;font-size:17px">' + (canApprove('bulk_edit') ? '保存修改 Save changes' : '提交审批 Submit for approval') + '</button>';
+        h += canApprove('bulk_edit')
           ? '<p class="muted">你有审批权限：保存后直接改到本机订单，点上方「一键上传服务器」后其他人能看到新内容。<br><span class="en">You hold approve permission — saving writes the change to this device; tap Upload so everyone sees it.</span></p>'
           : '<p class="muted">保存后会提交给老板 / 文员主管 / 管理员审批，批准前订单保持原样。提交前这个订单必须已经上传到服务器。<br><span class="en">Saving submits the edit for approval by the boss / senior clerk / admin. The order stays unchanged until approved, and it must already be uploaded to the server.</span></p>';
       } else {
@@ -2169,7 +2186,7 @@
       syncDepositPayment(newData);
       var summary = buildChangesSummary(o, newData);
       if (!summary) { toast('没有改动，和原订单一样 Nothing changed'); return; }
-      if (can('approve')) {
+      if (canApprove('bulk_edit')) {
         /* 直接保存：写回本机订单（并同步客户名单里的姓名/公司/电话），上传后生效到服务器 */
         o.customer_name = name; o.company = company; o.phone = phone;
         o.delivery_date = deliv; o.currency = newData.currency; o.deposit = newData.deposit;
@@ -2285,7 +2302,7 @@
       /* status change：服务器要求 bulk.edit 才能改状态或提交状态审批，
          只有 view 权限的账号点了必然被拒，所以不显示这排按钮 */
       if (p.edit || p.approve) {
-        h += '<hr class="divider"><div class="field"><label>改状态 Change status' + (p.approve ? '' : ' <span class="en">（你没有直接改状态的权限，提交后由负责人审批）</span>') + '</label><div class="radio-row">' +
+        h += '<hr class="divider"><div class="field"><label>改状态 Change status' + (canApprove('bulk_edit') ? '' : ' <span class="en">（你没有直接改状态的权限，提交后由负责人审批）</span>') + '</label><div class="radio-row">' +
           STATUSES.map(function(s){ return '<button class="btn small" data-chstatus="' + s.code + '" ' + (o.status === s.code ? 'disabled style="opacity:.45"' : '') + '>' + s.zh + ' ' + s.en + '</button>'; }).join('') + '</div></div>';
       }
       h += '</div>';
@@ -2640,7 +2657,7 @@
         toast('已删除本机付款 Deleted from this device');
         return;
       }
-      var approver = can('approve');
+      var approver = canApprove('payment_delete');
       if (!confirm(approver
         ? '删除这笔付款 ' + label + '？你有审批权限，确认后立即删除。Delete this payment now?'
         : '申请删除这笔付款 ' + label + '？要文员A / 老板 / 管理员批准后才会删除。Request deletion? Approval required.')) return;
@@ -2706,7 +2723,7 @@
         .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok:r.ok, status:r.status, j:j }; }); })
         .then(function(res){
           if (res.ok) {
-            toast('已提交删除申请，批准后订单才会删除 Submitted — the order is deleted only after approval' + (can('approve') ? '；你有审批权限，可到「待审批」页批准 You can approve it on the Approvals page' : ''));
+            toast('已提交删除申请，批准后订单才会删除 Submitted — the order is deleted only after approval' + (canApprove('bulk_delete') ? '；你有审批权限，可到「待审批」页批准 You can approve it on the Approvals page' : ''));
             fetchDeleteRequests().then(function(){ render(); });
             return;
           }
@@ -2727,7 +2744,7 @@
         /* 订单还没上传到服务器，服务器上没有这张单，直接调改状态接口必然失败：
            有直接改状态权限的先在本机改好，上传时随订单一起同步；
            需要审批的先提示上传，上传后才能提交审批 */
-        if (can('approve')) {
+        if (canApprove('bulk_edit')) {
           o.status = status; o.updated_at = Date.now(); o._dirty = true; saveOrders(); renderSyncbar(); render();
           toast('状态已改（本机），点「一键上传」后同步 Status changed locally — upload to sync');
         } else {
@@ -2761,17 +2778,17 @@
       }
     }
     function fetchRequests(){
-      if (!S.session || !can('approve')) return Promise.resolve();
+      if (!S.session || !canApprove('bulk_edit')) return Promise.resolve();
       return apiFetch('/api/bulk/status-requests').then(function(r){ return r.ok ? r.json() : null; })
         .then(function(j){ if (j) S.serverRequests = j.requests || j.rows || (Array.isArray(j) ? j : []); })
         .catch(function(){});
     }
     function approvalsHTML(){
       var h = '<div class="view-head">' + backBtn('home','返回 Back') + '<h1>待审批<small>APPROVALS — 订单状态变更、订单修改与删除申请</small></h1></div>';
-      var list = S.serverRequests || [];
-      var erList = (S.editRequests || []).filter(function(r){ return editReqStatus(r) === 'pending'; });
-      var drList = (S.deleteRequests || []).filter(function(r){ return editReqStatus(r) === 'pending'; });
-      var prList = (S.paymentDeleteRequests || []).filter(function(r){ return editReqStatus(r) === 'pending'; });
+      var list = canApprove('bulk_edit') ? (S.serverRequests || []) : [];
+      var erList = canApprove('bulk_edit') ? (S.editRequests || []).filter(function(r){ return editReqStatus(r) === 'pending'; }) : [];
+      var drList = canApprove('bulk_delete') ? (S.deleteRequests || []).filter(function(r){ return editReqStatus(r) === 'pending'; }) : [];
+      var prList = canApprove('payment_delete') ? (S.paymentDeleteRequests || []).filter(function(r){ return editReqStatus(r) === 'pending'; }) : [];
       if (!list.length && !erList.length && !drList.length && !prList.length) h += '<div class="empty">没有待审批的申请。No pending requests.</div>';
       list.forEach(function(r){
         var o = findOrder(r.order_id);
