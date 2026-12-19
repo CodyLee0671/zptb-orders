@@ -399,6 +399,41 @@ header.topbar{position:sticky;top:0;z-index:40;color:#fff;background:linear-grad
 .entry .d{font-size:14px;line-height:1.75;margin-top:6px}
 @media (max-width:640px){.entry{padding:22px 18px}}
 </style>
+
+<style id="zptb-unified-v2">
+/* v2 audit: entry/panel titles zh=en same size; cards one size. */
+.op-title .en,.op-panel-title .en,.panel h2 .en,.panel h3 .en,.page-title .en,.course-name .en,.entry .t .en,.home-card .t .en,.card h2 .en,.big-new .en,.big-import .en{font-size:1em !important}
+.card p .en-line,.entry .d .en,.home-card .d .en{font-size:1em}
+.entries,.home-actions,.course-grid,.cards,.home-cards,.home-grid{gap:26px !important}
+.entry,.course-card{border-radius:20px;padding:34px 28px}
+@media (max-width:640px){.entry,.course-card{padding:24px 20px}}
+</style>
+
+<style id="zptb-entry-unified">
+/* ZPTB unified home entry cards (seven sites): icon / EN title / ZH title / desc / Open. */
+.entries,.home-cards,.home-actions{display:grid;grid-template-columns:1fr 1fr}
+button.zptb-entry-card{display:flex;flex-direction:column;align-items:center;text-align:center;width:100%;min-height:240px;padding:28px 24px;border-radius:20px;box-sizing:border-box;font-family:inherit;cursor:pointer;background:var(--surface);color:var(--ink);border:1px solid var(--line-soft);box-shadow:var(--shadow);transition:transform .15s,box-shadow .15s,border-color .15s}
+button.zptb-entry-card:hover{transform:translateY(-3px);box-shadow:var(--shadow-lg);border-color:var(--line)}
+button.zptb-entry-card:active{transform:translateY(1px)}
+button.zptb-entry-card[hidden]{display:none !important}
+.zptb-entry-ic{width:54px;height:54px;border-radius:15px;background:var(--navy,#10304f);color:#fff;display:flex;align-items:center;justify-content:center;flex:none;margin:0 auto 14px}
+@media (prefers-color-scheme:dark){.zptb-entry-ic{background:var(--blue,var(--brand,#1280cf))}}
+.zptb-entry-ic svg{width:27px;height:27px;display:block}
+.zptb-entry-title-en,.zptb-entry-title-zh{display:block;font-size:20px;font-weight:800;line-height:1.35}
+.zptb-entry-title-zh{margin-top:2px}
+.zptb-entry-title-zh .badge{vertical-align:2px;margin-left:4px}
+.zptb-entry-desc{display:block;flex:1;font-size:14px;font-weight:400;line-height:1.65;color:var(--ink2);margin-top:10px}
+.zptb-entry-desc-zh,.zptb-entry-desc-en{display:block}
+.zptb-entry-go{display:block;font-size:14.5px;font-weight:700;color:var(--blue,var(--brand,#1280cf));margin-top:14px}
+@media (max-width:640px){
+  .entries,.home-cards,.home-actions{grid-template-columns:1fr 1fr;gap:12px !important}
+  button.zptb-entry-card{min-height:0;padding:20px 12px}
+  .zptb-entry-ic{margin-bottom:10px}
+  .zptb-entry-title-en,.zptb-entry-title-zh{font-size:clamp(15px,4.6vw,20px);line-height:1.3}
+  .zptb-entry-desc{font-size:clamp(12px,3.4vw,14px);line-height:1.55;margin-top:8px}
+  .zptb-entry-go{font-size:clamp(13px,3.8vw,14.5px);margin-top:10px}
+}
+</style>
 </head>
   <body>
     <div id="authGate">
@@ -1221,12 +1256,12 @@ header.topbar{position:sticky;top:0;z-index:40;color:#fff;background:linear-grad
       var h = '';
       h += '<div class="entries">';
       if (p.create) {
-        h += '<button class="entry" id="eNew"><span class="t">新客户下单 <span class="arr">›</span></span><span class="d">New Customer Order — 第一次下单的客户，下单后自动存入客户名单</span></button>';
-        h += '<button class="entry" id="eOld"><span class="t">老客户下单 <span class="arr">›</span></span><span class="d">Existing Customer — 按电话/名字搜到客户，自动带出信息和历史订单</span></button>';
+        h += '<button class="entry zptb-entry-card" id="eNew"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.8-3.4 3.4-5 6.5-5 1.5 0 2.9.4 4 1.2"/><path d="M18 14v6M15 17h6"/></svg></span><span class="zptb-entry-title-en">New Customer Order</span><span class="zptb-entry-title-zh">新客户下单</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">第一次下单的客户，自动存入客户名单</span><span class="zptb-entry-desc-en">First-time customer, saved to the customer list</span></span><span class="zptb-entry-go">Open 进入 →</span></button>';
+        h += '<button class="entry zptb-entry-card" id="eOld"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.7-3.2 3-4.8 6-4.8s5.3 1.6 6 4.8"/><path d="M16 5.2a3.2 3.2 0 0 1 0 5.9"/><path d="M17.5 15.4c1.9.6 3.2 2.1 3.7 4.6"/></svg></span><span class="zptb-entry-title-en">Existing Customer</span><span class="zptb-entry-title-zh">老客户下单</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">按电话/名字搜客户，带出信息和历史订单</span><span class="zptb-entry-desc-en">Search by phone/name, load details &amp; past orders</span></span><span class="zptb-entry-go">Open 进入 →</span></button>';
       }
-      h += '<button class="entry" id="eStyles"><span class="t">款式库 <span class="arr">›</span></span><span class="d">Style Library — 工厂能做的款，搜款号选款直接下单' + (styleLib.all.length ? '（共 ' + styleLib.all.length + ' 款）' : '') + '</span></button>';
-      h += '<button class="entry" id="eList"><span class="t">查订单 <span class="arr">›</span></span><span class="d">Search Orders — 按客户 / 电话 / 单号查，点开可补用量、传纸样、改状态、编辑订单、申请删除</span></button>';
-      if (canAnyBulkApprove()) h += '<button class="entry" id="eAppr"><span class="t">待审批 ' + (ap ? '<span class="badge">' + ap + '</span>' : '') + ' <span class="arr">›</span></span><span class="d">Approvals — 文员提交的订单状态变更、订单修改、删除和付款删除申请</span></button>';
+      h += '<button class="entry zptb-entry-card" id="eStyles"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg></span><span class="zptb-entry-title-en">Style Library</span><span class="zptb-entry-title-zh">款式库</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">工厂能做的款，搜款号选款直接下单' + (styleLib.all.length ? '（共 ' + styleLib.all.length + ' 款）' : '') + '</span><span class="zptb-entry-desc-en">Styles the factory can make; search style no. to order</span></span><span class="zptb-entry-go">Open 进入 →</span></button>';
+      h += '<button class="entry zptb-entry-card" id="eList"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></svg></span><span class="zptb-entry-title-en">Search Orders</span><span class="zptb-entry-title-zh">查订单</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">按客户/电话/单号查，点开处理订单</span><span class="zptb-entry-desc-en">Search by customer, phone or order no.</span></span><span class="zptb-entry-go">Open 进入 →</span></button>';
+      if (canAnyBulkApprove()) h += '<button class="entry zptb-entry-card" id="eAppr"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5.5"/></svg></span><span class="zptb-entry-title-en">Approvals</span><span class="zptb-entry-title-zh">待审批' + (ap ? ' <span class="badge">' + ap + '</span>' : '') + '</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">订单状态、修改、删除和付款删除申请</span><span class="zptb-entry-desc-en">Order status, edit, delete &amp; payment-delete requests</span></span><span class="zptb-entry-go">Open 进入 →</span></button>';
       h += '</div>';
       var recent = S.orders.slice().sort(function(a, b){ return (b.created_at||0) - (a.created_at||0); }).slice(0, 5);
       if (recent.length) {
