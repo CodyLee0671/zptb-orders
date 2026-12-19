@@ -567,6 +567,31 @@ input[type=checkbox],input[type=radio]{accent-color:#10304f}
   .toast,#toast{background:#e8eff6;color:#0b243c}
 }
 </style>
+<style id="zptb-audit-v5">
+/* zptb-audit-v5: seven-site UI unification audit fixes. Display only. */
+/* entry icons: one stroke weight everywhere */
+.zptb-entry-ic svg,.zptb-entry-icon svg,.hc-icon svg,.entry-icon svg,.course-icon svg,.card .icon svg,.home-card .ic svg{stroke-width:1.8}
+/* back-to-hub capsule: English suffix + chevron one size */
+.topbar .hub-en,.topbar .hub-suffix,.topbar .hub-link .en{font-size:11px;font-weight:500;opacity:.78}
+.topbar .hub-chev,.topbar .chev{font-size:15px;line-height:1;opacity:.85}
+@media (max-width:680px){
+  .entries,.home-cards,.home-actions{grid-template-columns:1fr 1fr;gap:12px !important}
+  button.zptb-entry-card{padding:18px 10px;min-height:210px;gap:6px}
+  .zptb-entry-ic{width:44px;height:44px;border-radius:12px;margin-bottom:8px}
+  .zptb-entry-ic svg{width:22px;height:22px}
+  .zptb-entry-title-en,.zptb-entry-title-zh{font-size:clamp(15px,4.4vw,18px);line-height:1.35}
+  .zptb-entry-desc{font-size:12.5px;line-height:1.5;margin-top:6px}
+  .zptb-entry-go{font-size:13px;margin-top:8px}
+}
+/* modal: dialog sites match .modal sites */
+dialog{border:1px solid var(--line-soft);border-radius:16px;box-shadow:0 18px 44px rgba(11,36,60,.28)}
+dialog::backdrop{background:rgba(11,36,60,.55)}
+.dlg-in{padding:22px}
+.dlg-in h3{font-size:17.5px;line-height:1.5;margin:0 0 8px}
+@media (max-width:640px){.dlg-in{padding:18px}}
+/* sync buttons keep English on phones, like warehouse/suit */
+@media (max-width:520px){.sync-actions .btn .en{display:inline}}
+</style>
 </head>
   <body>
     <div id="authGate">
@@ -1389,12 +1414,12 @@ input[type=checkbox],input[type=radio]{accent-color:#10304f}
       var h = '';
       h += '<div class="entries">';
       if (p.create) {
-        h += '<button class="entry zptb-entry-card" id="eNew"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.8-3.4 3.4-5 6.5-5 1.5 0 2.9.4 4 1.2"/><path d="M18 14v6M15 17h6"/></svg></span><span class="zptb-entry-title-en">New Customer Order</span><span class="zptb-entry-title-zh">新客户下单</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">第一次下单的客户，自动存入客户名单</span><span class="zptb-entry-desc-en">First-time customer, saved to the customer list</span></span><span class="zptb-entry-go">Open 进入 →</span></button>';
-        h += '<button class="entry zptb-entry-card" id="eOld"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.7-3.2 3-4.8 6-4.8s5.3 1.6 6 4.8"/><path d="M16 5.2a3.2 3.2 0 0 1 0 5.9"/><path d="M17.5 15.4c1.9.6 3.2 2.1 3.7 4.6"/></svg></span><span class="zptb-entry-title-en">Existing Customer</span><span class="zptb-entry-title-zh">老客户下单</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">按电话/名字搜客户，带出信息和历史订单</span><span class="zptb-entry-desc-en">Search by phone/name, load details &amp; past orders</span></span><span class="zptb-entry-go">Open 进入 →</span></button>';
+        h += '<button class="entry zptb-entry-card" id="eNew"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.8-3.4 3.4-5 6.5-5 1.5 0 2.9.4 4 1.2"/><path d="M18 14v6M15 17h6"/></svg></span><span class="zptb-entry-title-en">New Customer Order</span><span class="zptb-entry-title-zh">新客户下单</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">第一次下单的客户，自动存入客户名单</span><span class="zptb-entry-desc-en">First-time customer, saved to the customer list</span></span><span class="zptb-entry-go">进入 / Open →</span></button>';
+        h += '<button class="entry zptb-entry-card" id="eOld"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="8" r="3.2"/><path d="M3 20c.7-3.2 3-4.8 6-4.8s5.3 1.6 6 4.8"/><path d="M16 5.2a3.2 3.2 0 0 1 0 5.9"/><path d="M17.5 15.4c1.9.6 3.2 2.1 3.7 4.6"/></svg></span><span class="zptb-entry-title-en">Existing Customer</span><span class="zptb-entry-title-zh">老客户下单</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">按电话/名字搜客户，带出信息和历史订单</span><span class="zptb-entry-desc-en">Search by phone/name, load details &amp; past orders</span></span><span class="zptb-entry-go">进入 / Open →</span></button>';
       }
-      h += '<button class="entry zptb-entry-card" id="eStyles"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg></span><span class="zptb-entry-title-en">Style Library</span><span class="zptb-entry-title-zh">款式库</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">工厂能做的款，搜款号选款直接下单' + (styleLib.all.length ? '（共 ' + styleLib.all.length + ' 款）' : '') + '</span><span class="zptb-entry-desc-en">Styles the factory can make; search style no. to order</span></span><span class="zptb-entry-go">Open 进入 →</span></button>';
-      h += '<button class="entry zptb-entry-card" id="eList"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></svg></span><span class="zptb-entry-title-en">Search Orders</span><span class="zptb-entry-title-zh">查订单</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">按客户/电话/单号查，点开处理订单</span><span class="zptb-entry-desc-en">Search by customer, phone or order no.</span></span><span class="zptb-entry-go">Open 进入 →</span></button>';
-      if (canAnyBulkApprove()) h += '<button class="entry zptb-entry-card" id="eAppr"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5.5"/></svg></span><span class="zptb-entry-title-en">Approvals</span><span class="zptb-entry-title-zh">待审批' + (ap ? ' <span class="badge">' + ap + '</span>' : '') + '</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">订单状态、修改、删除和付款删除申请</span><span class="zptb-entry-desc-en">Order status, edit, delete &amp; payment-delete requests</span></span><span class="zptb-entry-go">Open 进入 →</span></button>';
+      h += '<button class="entry zptb-entry-card" id="eStyles"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/></svg></span><span class="zptb-entry-title-en">Style Library</span><span class="zptb-entry-title-zh">款式库</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">工厂能做的款，搜款号选款直接下单' + (styleLib.all.length ? '（共 ' + styleLib.all.length + ' 款）' : '') + '</span><span class="zptb-entry-desc-en">Styles the factory can make; search style no. to order</span></span><span class="zptb-entry-go">进入 / Open →</span></button>';
+      h += '<button class="entry zptb-entry-card" id="eList"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/></svg></span><span class="zptb-entry-title-en">Search Orders</span><span class="zptb-entry-title-zh">查订单</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">按客户/电话/单号查，点开处理订单</span><span class="zptb-entry-desc-en">Search by customer, phone or order no.</span></span><span class="zptb-entry-go">进入 / Open →</span></button>';
+      if (canAnyBulkApprove()) h += '<button class="entry zptb-entry-card" id="eAppr"><span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5.5"/></svg></span><span class="zptb-entry-title-en">Approvals</span><span class="zptb-entry-title-zh">待审批' + (ap ? ' <span class="badge">' + ap + '</span>' : '') + '</span><span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">订单状态、修改、删除和付款删除申请</span><span class="zptb-entry-desc-en">Order status, edit, delete &amp; payment-delete requests</span></span><span class="zptb-entry-go">进入 / Open →</span></button>';
       h += '</div>';
       var recent = S.orders.slice().sort(function(a, b){ return (b.created_at||0) - (a.created_at||0); }).slice(0, 5);
       if (recent.length) {
