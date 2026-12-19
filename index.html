@@ -790,7 +790,7 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
     }
     function fetchNotifications(){
       if (!S.session || !S.session.token) return Promise.resolve();
-      return apiFetch('/api/notifications?limit=50')
+      return apiFetch('/api/notifications?limit=50&site=hub')
         .then(function(r){ return r.ok ? r.json() : null; })
         .then(function(j){
           if (!j) return;
@@ -844,7 +844,7 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
       if (ma) ma.onclick = function(){
         notifState.list.forEach(function(n){ if (!n.read_at) n.read_at = Date.now(); });
         notifState.unread = 0; renderWho(); renderNotifPanel();
-        markNotifRead({ all: true });
+        markNotifRead({ all: true, site: 'hub' });
       };
       Array.prototype.forEach.call(p.querySelectorAll('[data-nid]'), function(btn){
         btn.onclick = function(){ onNotifClick(btn.getAttribute('data-nid')); };
