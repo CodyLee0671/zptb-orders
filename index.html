@@ -3481,9 +3481,9 @@ function clone(o){ return JSON.parse(JSON.stringify(o || null)); }
 function contains(hay, q){ return s(hay).toLowerCase().indexOf(q) >= 0; }
 
 var FACT = {
-  garment:   { en:'Garment Factory',   zh:'制衣工厂', shortEn:'Garment',   shortZh:'制衣' },
-  hardware:  { en:'Hardware Factory',  zh:'五金工厂', shortEn:'Hardware',  shortZh:'五金' },
-  furniture: { en:'Furniture Factory', zh:'家具工厂', shortEn:'Furniture', shortZh:'家具' },
+  garment:   { en:'Garment Factory',   zh:'制衣厂', shortEn:'Garment',   shortZh:'制衣' },
+  hardware:  { en:'Hardware Factory',  zh:'五金厂', shortEn:'Hardware',  shortZh:'五金' },
+  furniture: { en:'Furniture Factory', zh:'家具厂', shortEn:'Furniture', shortZh:'家具' },
   foreign_trade: { en:'Foreign Trade', zh:'外贸', shortEn:'Foreign Trade', shortZh:'外贸' }
 };
 var BIZ_KEYS = ['garment','hardware','furniture','foreign_trade']; /* 客户管理四业务分类；下单选工厂仍只三厂 */
@@ -4010,21 +4010,15 @@ function factorySelectHTML(){
   var h = '<div class="view-head"><h1>Select Factory 选择工厂<small>CHOOSE A FACTORY — 点一个工厂开始下单或查订单</small></h1></div>';
   h += errorBannerHTML();
   var cards = '';
-  if (can('view')) cards += entryCard('fxGoGarment', 'garment', 'Garment Factory', '制衣工厂',
+  if (can('view')) cards += entryCard('fxGoGarment', 'garment', 'Garment Factory', '制衣厂',
     'Bulk garment orders & style library', '制衣大货下单、款式库、查订单',
     unfinishedCount('garment') ? unfinishedCount('garment') + ' 未完成' : '');
-  if (fp.hardware_view) cards += entryCard('fxGoHardware', 'hardware', 'Hardware Factory', '五金工厂',
+  if (fp.hardware_view) cards += entryCard('fxGoHardware', 'hardware', 'Hardware Factory', '五金厂',
     'Hardware orders & product library', '五金下单、产品库、查订单',
     unfinishedCount('hardware') ? unfinishedCount('hardware') + ' 未完成' : '');
-  if (fp.furniture_view) cards += entryCard('fxGoFurniture', 'furniture', 'Furniture Factory', '家具工厂',
+  if (fp.furniture_view) cards += entryCard('fxGoFurniture', 'furniture', 'Furniture Factory', '家具厂',
     'Furniture orders & product library', '家具下单、产品库、查订单',
     unfinishedCount('furniture') ? unfinishedCount('furniture') + ' 未完成' : '');
-  if (cp.view) {
-    var fu = followupList().length;
-    cards += entryCard('fxGoCrm', 'crm', 'Customer Management', '客户管理',
-      'Customers, follow-ups & satisfaction', '客户资料、回访、满意度 NPS',
-      fu ? fu + ' 待回访' : (X.customers.length ? X.customers.length + ' 客户' : ''));
-  }
   if (canAnyApproveAll()) {
     var ap = pendingApprovalCount() + pendingNewApprovals().length;
     cards += entryCard('fxGoApprovals', 'approvals', 'Approvals', '待审批',
@@ -6244,7 +6238,7 @@ loadBootstrap(false);
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.24.3';
+  var ZPTB_PAGE_VERSION = '2026.12.24.4';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
