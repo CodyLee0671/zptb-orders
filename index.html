@@ -1101,9 +1101,14 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
       saveFn();
     }
     function applyClearEpoch(epoch){
-      if (epoch && epoch > (S.meta.clearEpoch || 0)) {
-        S.orders = S.orders.filter(function(o){ return (o.updated_at || 0) > epoch || o._dirty; });
-        S.customers = S.customers.filter(function(c){ return (c.updated_at || 0) > epoch || c._dirty; });
+      /* 管理员清空后，清空前创建的本机订单/客户一律丢掉，包括还没
+         上传的 _dirty 旧单——留着点上传会把已清空的数据复活。清空后
+         新建的（created_at 在 epoch 之后）保留。epoch 已存过也重跑
+         一次过滤，救回旧版留下的待上传旧单。 */
+      if (epoch && epoch >= (S.meta.clearEpoch || 0)) {
+        function bornAfter(r){ return (num(r.created_at) || num(r.updated_at)) > epoch; }
+        S.orders = S.orders.filter(bornAfter);
+        S.customers = S.customers.filter(bornAfter);
         S.meta.clearEpoch = epoch; saveMeta(); saveOrders(); saveCustomers();
       }
     }
@@ -3836,6 +3841,16 @@ function fxUploadOne(op){
 function fxUploadQueue(){
   if (X.uploading) return Promise.resolve(false);
   if (!X.queue.length) return Promise.resolve(true);
+  /* 上传前先拉一次服务器：管理员清空过的模块，清空前排队的旧待
+     上传会被 epoch 丢掉，不能传上去复活。拉不到就不传，先刷新。 */
+  if (X.loading) return new Promise(function(r){ setTimeout(r, 400); }).then(fxUploadQueue);
+  return loadBootstrap(true).then(function(ok){
+    if (!ok) { toast('先点「刷新拉取」确认服务器最新数据，再点一键上传。Tap Refresh / Pull first, then Upload.'); render(); return false; }
+    if (!X.queue.length) { renderSyncbar(); render(); return true; }
+    return fxUploadQueueNow();
+  });
+}
+function fxUploadQueueNow(){
   X.uploading = true;
   var done = 0;
   function next(){
@@ -3936,10 +3951,12 @@ function applyFxClearEpochs(epochs){
   return dropped;
 }
 function loadBootstrap(force){
-  if (!S.session || X.loading) return Promise.resolve();
-  if (!hasAnyNewAccess()) { X.loaded = true; return Promise.resolve(); }
-  if (!force && X.cacheLoaded) { X.loaded = true; return Promise.resolve(); }
-  if (!force && X.loaded) return Promise.resolve();
+  if (!S.session || X.loading) return Promise.resolve(false);
+  if (!hasAnyNewAccess()) { X.loaded = true; return Promise.resolve(true); }
+  /* 有本机缓存也照样拉服务器最新（先显示缓存、后台刷新）：管理员
+     在工作台清空后，进客户/订单页必须看到已清空，不能一直看缓存。
+     本次打开已成功拉过才跳过；手动刷新 force 永远拉。 */
+  if (!force && X.bootstrapped) return Promise.resolve(true);
   var first = !X.loaded || !!X.error;
   X.loading = true;
   return apiJSON('/api/crm/bootstrap').then(function(res){
@@ -3952,7 +3969,7 @@ function loadBootstrap(force){
       var freshOpts = fxNormOptions(j.factory_options);
       if (freshOpts) X.factoryOptions = freshOpts;
       var droppedByClear = applyFxClearEpochs(j.clear_epochs);
-      X.error = ''; X.cacheLoaded = true;
+      X.error = ''; X.cacheLoaded = true; X.bootstrapped = true;
       applyQueueToState();
       if (droppedByClear) toast('管理员已清空相关数据，本机 ' + droppedByClear + ' 条旧待上传已清掉，不会再上传。Admin cleared that data — ' + droppedByClear + ' old pending upload(s) on this device were dropped.');
       X.loaded = true; saveFxLocal();
@@ -3963,12 +3980,14 @@ function loadBootstrap(force){
       X.loaded = true;
     }
     afterBootstrap(first);
+    return res.ok;
   }).catch(function(){
     X.loading = false; X.loaded = true;
     X.error = X.cacheLoaded
       ? '没网，正在看本机缓存，可以继续录入；有网后点「一键上传服务器」。 Offline — showing data on this device, you can keep entering data. Tap Upload when back online.'
       : '没网且本机还没有缓存数据，请连网后点「刷新拉取」。 Offline with no saved data on this device yet — connect and tap Refresh.';
     afterBootstrap(first);
+    return false;
   });
 }
 function fetchApprovals(){
@@ -6654,11 +6673,25 @@ pushAll = function(){
   var garmentDirty = S.orders.some(function(o){ return o._dirty; }) || S.customers.some(function(c){ return c._dirty; });
   if (!garmentDirty && !X.queue.length) { toast('没有待上传的数据 Nothing to upload'); renderSyncbar(); return Promise.resolve(true); }
   toast('正在上传 Uploading…');
-  return origPushAll(true).then(function(okGarment){
-    return fxUploadQueue().then(function(okFx){
-      if (okGarment && okFx) toast('全部上传完成 All uploaded');
-      renderSyncbar(); render();
-      return okGarment && okFx;
+  /* 上传前先拉制衣订单/客户：管理员清空过的，清空前的本机旧单
+     先被 epoch 丢掉，不能传上去复活。拉不到就不传。 */
+  var prePull = can('view')
+    ? Promise.all([pullTable('bulk_orders'), pullTable('customers')]).then(function(rs){
+        if (!rs[0] || !rs[1]) return false;
+        applyClearEpoch(rs[0].epoch);
+        mergeRows(S.orders, rs[0].rows, saveOrders); advanceSince('bulk_orders', rs[0]);
+        mergeRows(S.customers, rs[1].rows, saveCustomers); advanceSince('customers', rs[1]);
+        saveMeta(); return true;
+      })
+    : Promise.resolve(true);
+  return prePull.then(function(pulled){
+    if (!pulled) { toast('先点「刷新拉取」确认服务器最新数据，再点一键上传。Tap Refresh / Pull first, then Upload.'); renderSyncbar(); render(); return false; }
+    return origPushAll(true).then(function(okGarment){
+      return fxUploadQueue().then(function(okFx){
+        if (okGarment && okFx) toast('全部上传完成 All uploaded');
+        renderSyncbar(); render();
+        return okGarment && okFx;
+      });
     });
   });
 };
@@ -6685,7 +6718,7 @@ loadBootstrap(false);
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.24.10';
+  var ZPTB_PAGE_VERSION = '2026.12.24.11';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
