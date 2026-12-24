@@ -3388,12 +3388,2855 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
   });
 })();
 </script>
+<!-- ZPTB factory select + hardware/furniture orders + CRM + satisfaction surveys.
+     Self-contained module: overrides render() dispatch, keeps original garment
+     views/flows untouched. Backend: /api/crm/*, /api/factory/*, /api/files. -->
+<style>
+  .fx-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+  .fx-actions .spacer{flex:1}
+  .fx-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-bottom:16px}
+  @media (max-width:760px){.fx-stats{grid-template-columns:1fr 1fr}}
+  .fx-stat{background:var(--surface);border:1px solid var(--line-soft);border-radius:var(--radius);
+    box-shadow:var(--shadow);padding:16px;text-align:left;color:var(--ink);width:100%}
+  button.fx-stat:hover{border-color:#f5b921}
+  .fx-stat .n{font-size:26px;font-weight:800;color:#10304f;line-height:1.2}
+  @media (prefers-color-scheme:dark){.fx-stat .n{color:#f5b921}}
+  .fx-stat .t{font-size:14px;font-weight:700;margin-top:2px}
+  .fx-stat .d{font-size:12.5px;color:var(--ink2)}
+  .fx-stat.warn .n{color:#c0392b}
+  .fx-row{display:block;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line-soft);
+    border-radius:var(--radius);padding:14px 16px;margin-bottom:10px;color:var(--ink);box-shadow:var(--shadow)}
+  button.fx-row:hover{border-color:#f5b921}
+  .fx-row .r1{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+  .fx-row .no{font-weight:700;font-size:16px}
+  .fx-row .cust{font-weight:600}
+  .fx-row .r2{color:var(--ink2);font-size:13.5px;margin-top:3px;display:flex;gap:14px;flex-wrap:wrap}
+  .fx-row.overdue{border-color:#e5a49c}
+  .fx-tabs{display:flex;gap:8px;flex-wrap:wrap;margin:14px 0}
+  .fx-form .field input,.fx-form .field select,.fx-form .field textarea{min-height:48px;font-size:16px}
+  .fx-check{display:flex;gap:10px;align-items:center;font-size:15px;padding:8px 0;cursor:pointer}
+  .fx-check input{width:22px;height:22px;flex:none;accent-color:#10304f}
+  .fx-item{border:1px solid var(--line-soft);border-left:5px solid #f5b921;border-radius:var(--radius);
+    background:var(--surface);padding:16px;margin-bottom:14px;box-shadow:var(--shadow)}
+  .fx-item h3{margin:0 0 12px;font-size:16px;color:#10304f}
+  @media (prefers-color-scheme:dark){.fx-item h3{color:#f5b921}}
+  .fx-amt{font-size:17px;font-weight:800;color:#10304f}
+  @media (prefers-color-scheme:dark){.fx-amt{color:#f5b921}}
+  .fx-nps{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+  .fx-nps button{flex:1 1 52px;min-height:56px;font-size:19px;font-weight:800;border-radius:12px;
+    border:2px solid var(--line);background:var(--surface);color:var(--ink)}
+  .fx-nps button.on{background:#f5b921;border-color:#f5b921;color:#22303d}
+  .fx-nps button.low.on{background:#c0392b;border-color:#c0392b;color:#fff}
+  .fx-nps button.mid.on{background:#e8eff6;border-color:#10304f;color:#10304f}
+  .fx-score{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px}
+  .fx-score button{flex:1 1 48px;min-height:50px;font-size:17px;font-weight:700;border-radius:10px;
+    border:2px solid var(--line);background:var(--surface);color:var(--ink)}
+  .fx-score button.on{background:#10304f;border-color:#10304f;color:#fff}
+  .fx-q{font-size:16px;font-weight:700;margin:18px 0 6px;line-height:1.55}
+  .fx-q small{display:block;font-weight:400;color:var(--ink2);font-size:13.5px}
+  .fx-tag.on{background:#10304f;border-color:#10304f;color:#fff}
+  @media (prefers-color-scheme:dark){.fx-tag.on{background:#f5b921;border-color:#f5b921;color:#22303d}}
+  .fx-thumb{width:76px;height:76px;object-fit:cover;border-radius:10px;border:1px solid var(--line-soft);background:var(--surface2)}
+  .fx-files{display:flex;gap:10px;flex-wrap:wrap;margin-top:8px}
+  .fx-file{display:flex;flex-direction:column;gap:4px;max-width:180px}
+  .fx-file .fn{font-size:12px;color:var(--ink2);word-break:break-all}
+  .fx-kv{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 18px}
+  .fx-kv .k{font-size:12.5px;color:var(--ink2);font-weight:600}
+  .fx-kv .v{font-size:15px;font-weight:600;word-break:break-word}
+  .fx-table{width:100%;border-collapse:collapse;margin:8px 0}
+  .fx-table th,.fx-table td{border:1px solid var(--line);padding:8px 10px;font-size:13.5px;text-align:left;vertical-align:top}
+  .fx-table th{background:var(--surface2);color:#10304f}
+  @media (prefers-color-scheme:dark){.fx-table th{color:#f5b921}}
+  .fx-tablewrap{overflow-x:auto}
+  .fx-gold{color:#b97e06;font-weight:800}
+  @media (prefers-color-scheme:dark){.fx-gold{color:#f5b921}}
+  .fx-red{color:#c0392b;font-weight:700}
+  .fx-green{color:var(--ok);font-weight:700}
+  .fx-dlg-row{display:block;width:100%;text-align:left;border:1px solid var(--line);background:var(--surface);
+    color:var(--ink);border-radius:10px;padding:12px 14px;margin-bottom:8px}
+  .fx-dlg-row:hover{border-color:#f5b921}
+  .fx-seg{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+  .fx-seg button{flex:1 1 140px}
+  .fx-seg button.on{background:#10304f;border-color:#10304f;color:#fff}
+  @media (prefers-color-scheme:dark){.fx-seg button.on{background:#f5b921;border-color:#f5b921;color:#22303d}}
+</style>
+<script>
+(function(){
+'use strict';
+/* ================= helpers ================= */
+function $(id){ return document.getElementById(id); }
+function qsa(sel, root){ return Array.prototype.slice.call((root || document).querySelectorAll(sel)); }
+function s(v){ return String(v == null ? '' : v); }
+function arr(v){ return Array.isArray(v) ? v : []; }
+function pick(o, keys, dflt){ if (!o) return dflt; for (var i = 0; i < keys.length; i++) if (o[keys[i]] != null && o[keys[i]] !== '') return o[keys[i]]; return dflt; }
+function digits(v){ return s(v).replace(/\D/g, ''); }
+function phoneKey(v){ var d = digits(v); return d.length > 9 ? d.slice(-9) : d; }
+function fmtDate(v){ if (v == null || v === '') return '—'; if (typeof v === 'number') return dateOf(v); return s(v).slice(0, 10); }
+function dateMs(v){ if (v == null || v === '') return 0; if (typeof v === 'number') return v; var t = Date.parse(s(v).slice(0, 10) + 'T00:00:00'); return isNaN(t) ? (Date.parse(v) || 0) : t; }
+function addDaysStr(v, n){ var t = dateMs(v); if (!t) return ''; var d = new Date(t + n * 86400000); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+function daysSince(v){ var t = dateMs(v); if (!t) return 0; var today = new Date(); today.setHours(0,0,0,0); return Math.round((today.getTime() - t) / 86400000); }
+function normCur(code){ code = s(code || 'K'); if (code === 'ZMW') return 'K'; for (var i = 0; i < CURRENCIES.length; i++) if (CURRENCIES[i].code === code) return code; return 'K'; }
+function money(v, code){ return curObj(normCur(code)).sym + fmtMoney(v); }
+function clone(o){ return JSON.parse(JSON.stringify(o || null)); }
+function contains(hay, q){ return s(hay).toLowerCase().indexOf(q) >= 0; }
+
+var FACT = {
+  garment:   { en:'Garment Factory',   zh:'制衣工厂', shortEn:'Garment',   shortZh:'制衣' },
+  hardware:  { en:'Hardware Factory',  zh:'五金工厂', shortEn:'Hardware',  shortZh:'五金' },
+  furniture: { en:'Furniture Factory', zh:'家具工厂', shortEn:'Furniture', shortZh:'家具' },
+  foreign_trade: { en:'Foreign Trade', zh:'外贸', shortEn:'Foreign Trade', shortZh:'外贸' }
+};
+var BIZ_KEYS = ['garment','hardware','furniture','foreign_trade']; /* 客户管理四业务分类；下单选工厂仍只三厂 */
+function factName(f){ var x = FACT[f] || FACT.hardware; return x.en + ' ' + x.zh; }
+function factShort(f){ var x = FACT[f] || FACT.hardware; return x.shortEn + ' ' + x.shortZh; }
+var FSTATUSES = [
+  { code:'pending', en:'Pending', zh:'待处理' },
+  { code:'producing', en:'In Production / Preparing', zh:'生产/备货中' },
+  { code:'ready', en:'Ready for Delivery', zh:'待交货' },
+  { code:'partially_delivered', en:'Partially Delivered', zh:'部分交货' },
+  { code:'delivered', en:'Delivered', zh:'已交货' },
+  { code:'cancelled', en:'Cancelled', zh:'已取消' }
+];
+function fStatus(code){ for (var i = 0; i < FSTATUSES.length; i++) if (FSTATUSES[i].code === code) return FSTATUSES[i]; return FSTATUSES[0]; }
+function fStatusHTML(code){ var st = fStatus(code); var cls = code === 'delivered' ? 'delivered' : (code === 'pending' || code === 'cancelled' ? 'pending' : 'producing');
+  return '<span class="status ' + cls + '">' + st.en + ' ' + st.zh + '</span>'; }
+function isDoneStatus(code){ return code === 'delivered' || code === 'cancelled'; }
+var CUST_TYPES = [
+  { code:'individual', en:'Individual', zh:'个人' }, { code:'company', en:'Company', zh:'公司' },
+  { code:'school', en:'School', zh:'学校' }, { code:'government', en:'Government', zh:'政府' },
+  { code:'shop', en:'Shop / Retailer', zh:'商店/经销商' }, { code:'other', en:'Other', zh:'其他' }
+];
+function custTypeLabel(code){ for (var i = 0; i < CUST_TYPES.length; i++) if (CUST_TYPES[i].code === code) return CUST_TYPES[i].en + ' ' + CUST_TYPES[i].zh; return s(code || '—'); }
+var CUST_STATUSES = [
+  { code:'active', en:'Active', zh:'正常客户' }, { code:'potential', en:'Potential', zh:'潜在客户' },
+  { code:'inactive', en:'Inactive', zh:'暂时没单' }, { code:'do_not_contact', en:'Do Not Contact', zh:'不要联系' }
+];
+function custStatusLabel(code){ for (var i = 0; i < CUST_STATUSES.length; i++) if (CUST_STATUSES[i].code === code) return CUST_STATUSES[i].en + ' ' + CUST_STATUSES[i].zh; return s(code || 'Active 正常客户'); }
+
+/* ================= permissions ================= */
+function allPerms(){ return (S.session && S.session.perms) || (S.session && S.session.user && S.session.user.permissions) || {}; }
+function isAdmin(){ return !!(S.session && S.session.user && S.session.user.role === 'admin'); }
+function myDuty(){ var u = (S.session && S.session.user) || {}; return s(u.duty || u.duty_name || u.position || ''); }
+function isBossOrA(){ var d = myDuty(); return d === '老板' || d === '文员A'; }
+var FACTORY_KEYS = ['hardware_view','hardware_create','hardware_edit','furniture_view','furniture_create','furniture_edit','product_manage','payment_view','payment_add','export'];
+var CRM_KEYS = ['view','create','edit','survey','export','amount_view'];
+function factoryPerms(){
+  var out = {}, i, k;
+  if (isAdmin()) { for (i = 0; i < FACTORY_KEYS.length; i++) out[FACTORY_KEYS[i]] = true; return out; }
+  var raw = allPerms().factory;
+  if (raw && typeof raw === 'object') { for (i = 0; i < FACTORY_KEYS.length; i++) { k = FACTORY_KEYS[i]; out[k] = raw[k] === true; } return out; }
+  /* 旧缓存无 factory 组：老板/文员A 全开，其余不开（与后端推导一致） */
+  var full = isBossOrA();
+  for (i = 0; i < FACTORY_KEYS.length; i++) out[FACTORY_KEYS[i]] = full;
+  return out;
+}
+function crmPerms(){
+  var out = {}, i, k;
+  if (isAdmin()) { for (i = 0; i < CRM_KEYS.length; i++) out[CRM_KEYS[i]] = true; return out; }
+  var raw = allPerms().crm;
+  if (raw && typeof raw === 'object') { for (i = 0; i < CRM_KEYS.length; i++) { k = CRM_KEYS[i]; out[k] = raw[k] === true; } return out; }
+  var d = myDuty();
+  if (isBossOrA()) { for (i = 0; i < CRM_KEYS.length; i++) out[CRM_KEYS[i]] = true; return out; }
+  var basic = (d === '文员' || d === '文员B' || d === '采购' || d === '程序员');
+  for (i = 0; i < CRM_KEYS.length; i++) { k = CRM_KEYS[i]; out[k] = basic && (k === 'view' || k === 'create' || k === 'edit' || k === 'survey'); }
+  return out;
+}
+function canFactory(f, action){ return factoryPerms()[f + '_' + action] === true; }
+function canSuitView(){ if (isAdmin()) return true; var raw = allPerms().suit; return !!(raw && raw.view === true); }
+var APPROVE_NEW_KEYS = ['factory_edit','factory_delete','factory_payment_delete','survey_edit'];
+function canApproveNew(k){
+  if (isAdmin()) return true;
+  var a = allPerms().approve || {};
+  if (typeof a[k] === 'boolean') return a[k];
+  return isBossOrA() || can('approve');
+}
+function canAnyApproveAll(){
+  if (canAnyBulkApprove()) return true;
+  for (var i = 0; i < APPROVE_NEW_KEYS.length; i++) if (canApproveNew(APPROVE_NEW_KEYS[i])) return true;
+  return false;
+}
+function hasAnyNewAccess(){
+  var f = factoryPerms(), c = crmPerms();
+  return f.hardware_view || f.furniture_view || c.view || canAnyApproveAll();
+}
+
+/* ================= state + API ================= */
+var X = { loaded:false, loading:false, error:'', customers:[], products:[], orders:[], surveys:[],
+  approvals:[], stats:{}, suitOrders:null, suitTried:false, suitError:false, approvalsFresh:false,
+  imgCache:{}, crmFilters:{ q:'', factory:'', area:'', type:'', status:'', sortNps:false },
+  apprFilter:'all', lowOpenId:'', fo:null, cf:null, pf:null, sf:null, pickState:{ key:'', q:'' } };
+
+function apiJSON(path, method, body){
+  var opts = { method: method || 'GET' };
+  if (body !== undefined) opts.body = JSON.stringify(body);
+  return apiFetch(path, opts).then(function(r){
+    return r.text().then(function(t){ var j = {}; try { j = t ? JSON.parse(t) : {}; } catch(e){}
+      return { ok:r.ok, status:r.status, j:j }; });
+  });
+}
+function errText(res, fallback){
+  var j = (res && res.j) || {};
+  var why = j.detail || j.message || j.error || '';
+  return (why ? s(why) + ' · ' : '') + (fallback || '操作失败，请检查网络后重试 Failed — check your connection and retry');
+}
+var LIST_VIEWS = { factorySelect:1, factoryHome:1, factoryOrders:1, productLibrary:1, crm:1,
+  crmCustomer:1, crmFollowups:1, approvalsAll:1 };
+function afterBootstrap(first){
+  var v = current.view;
+  var ae = document.activeElement;
+  if (!first && ae && /INPUT|TEXTAREA|SELECT/.test(ae.tagName) && $('view') && $('view').contains(ae)) return;
+  if (v === 'detail') { fillBulkSurveyCard(); return; }
+  if (v === 'pickCustomer') {
+    var inp = $('pickQ');
+    if (first && !(inp && document.activeElement === inp)) render();
+    return;
+  }
+  if (LIST_VIEWS[v] || first) {
+    if (v === 'factoryOrderForm' || v === 'productForm' || v === 'crmForm' || v === 'surveyForm' || v === 'factoryCustomerPick') {
+      if (first) render();
+      return;
+    }
+    render();
+  }
+}
+function loadBootstrap(force){
+  if (!S.session || X.loading) return Promise.resolve();
+  if (X.loaded && !force) return Promise.resolve();
+  if (!hasAnyNewAccess()) { X.loaded = true; return Promise.resolve(); }
+  var first = !X.loaded || !!X.error;
+  X.loading = true;
+  return apiJSON('/api/crm/bootstrap').then(function(res){
+    X.loading = false;
+    if (res.ok) {
+      var j = res.j || {};
+      X.customers = arr(j.customers); X.products = arr(j.products);
+      X.orders = arr(j.orders); X.surveys = arr(j.surveys);
+      X.approvals = arr(j.approvals); X.stats = j.stats || {};
+      X.error = '';
+    } else {
+      X.error = errText(res, '客户/工厂数据加载失败 Failed to load customer & factory data');
+    }
+    X.loaded = true;
+    afterBootstrap(first);
+  }).catch(function(){
+    X.loading = false; X.loaded = true;
+    X.error = '客户/工厂数据加载失败，请检查网络 Failed to load — check your connection';
+    afterBootstrap(first);
+  });
+}
+function fetchApprovals(){
+  if (!S.session) return Promise.resolve();
+  return apiJSON('/api/factory/approvals').then(function(res){
+    if (res.ok) {
+      var j = res.j || {};
+      var list = arr(j.approvals || j.rows || (Array.isArray(j) ? j : []));
+      if (list.length || !X.approvals.length) X.approvals = list;
+      if (current.view === 'approvalsAll' || current.view === 'factorySelect') render();
+    }
+  }).catch(function(){});
+}
+function fetchSuitOrders(){
+  if (X.suitTried || !S.session) return;
+  X.suitTried = true;
+  try {
+    pullTable('suit_orders').then(function(res){
+      if (!res) { X.suitOrders = []; X.suitError = true; }
+      else {
+        X.suitOrders = arr(res.rows).map(function(row){ var d = row.data || row; d.id = row.id || d.id; return d; })
+          .filter(function(o){ return o && !o._deleted; });
+      }
+      if (current.view === 'crmCustomer') render();
+    }).catch(function(){ X.suitOrders = []; X.suitError = true; if (current.view === 'crmCustomer') render(); });
+  } catch(e){ X.suitOrders = []; X.suitError = true; }
+}
+
+/* ================= entity helpers ================= */
+function custById(id){ for (var i = 0; i < X.customers.length; i++) if (X.customers[i].id === id) return X.customers[i]; return null; }
+function prodById(id){ for (var i = 0; i < X.products.length; i++) if (X.products[i].id === id) return X.products[i]; return null; }
+function fordById(id){ for (var i = 0; i < X.orders.length; i++) if (X.orders[i].id === id) return X.orders[i]; return null; }
+function custName(c){ return pick(c, ['name','customer_name','company'], '—'); }
+function custCompany(c){ return pick(c, ['company','company_name'], ''); }
+function custContact(c){ return pick(c, ['contact_name','contact','contact_person'], ''); }
+function custPhone(c){ return pick(c, ['phone','mobile','tel'], ''); }
+function custWhatsapp(c){ return pick(c, ['whatsapp','whats_app','wa'], '') || custPhone(c); }
+function custArea(c){ return pick(c, ['area','region','city','location'], ''); }
+function custInterests(c){
+  var v = c && (c.interested_factories || c.interests || c.factories || c.factory_interests);
+  if (Array.isArray(v)) return v;
+  if (typeof v === 'string' && v) return v.split(/[,\s]+/).filter(Boolean);
+  return [];
+}
+function fordFactory(o){ return (o && FACT[o.factory]) ? o.factory : 'hardware'; }
+function fordItems(o){ return arr(o && o.items); }
+function itemAmount(it){ return num(it.qty != null ? it.qty : it.quantity) * num(it.unit_price); }
+function fordTotal(o){
+  if (o && o.total != null && o.total !== '' && fordItems(o).length === 0) return num(o.total);
+  var t = fordItems(o).reduce(function(sum, it){ return sum + itemAmount(it); }, 0);
+  return t || num(o && o.total);
+}
+function fordPaid(o){
+  var pays = arr(o && o.payments);
+  if (pays.length) return pays.reduce(function(sum, p){ return sum + num(p.converted != null ? p.converted : p.amount); }, 0);
+  return num(o && o.deposit);
+}
+function fordBalance(o){ return fordTotal(o) - fordPaid(o); }
+function fordCustomerName(o){
+  var c = o && o.customer_id ? custById(o.customer_id) : null;
+  return pick(o, ['customer_name','name'], c ? custName(c) : '—');
+}
+function surveyFactory(sv){
+  if (sv.factory && FACT[sv.factory]) return sv.factory;
+  if (sv.order_source === 'bulk' || sv.order_source === 'garment') return 'garment';
+  var o = sv.order_id ? fordById(sv.order_id) : null;
+  return o ? fordFactory(o) : '';
+}
+function isContactedSurvey(sv){
+  if (!sv) return false;
+  if (sv.contacted === true) return true;
+  if (sv.contacted === false) return false;
+  if (sv.status === 'not_contacted' || sv.contact_status === 'not_contacted') return false;
+  return sv.nps != null && sv.nps !== '';
+}
+function surveyForOrder(orderId, source, factory){
+  var found = null;
+  X.surveys.forEach(function(sv){
+    if (sv.order_id !== orderId) return;
+    var src = s(sv.order_source || '');
+    if (source === 'bulk') { if (src && src !== 'bulk' && src !== 'garment') return; }
+    else if (src === 'bulk' || src === 'garment') return;
+    if (isContactedSurvey(sv)) found = sv; else if (!found) found = sv;
+  });
+  return found;
+}
+function npsOfSurveys(list){
+  var vals = list.filter(isContactedSurvey).map(function(sv){ return num(sv.nps); });
+  if (!vals.length) return null;
+  var prom = vals.filter(function(v){ return v >= 9; }).length;
+  var detr = vals.filter(function(v){ return v <= 6; }).length;
+  var avg = vals.reduce(function(a, b){ return a + b; }, 0) / vals.length;
+  return { nps: Math.round((prom - detr) / vals.length * 100), avg: Math.round(avg * 10) / 10, count: vals.length };
+}
+function personalNPS(c){
+  if (!c) return null;
+  var mine = X.surveys.filter(function(sv){ return sv.customer_id === c.id; });
+  var r = npsOfSurveys(mine);
+  if (r) return r;
+  var v = pick(c, ['personal_nps','nps','nps_score'], null);
+  if (v != null) return { nps: num(v), avg: num(pick(c, ['nps_avg','avg_score'], 0)), count: num(pick(c, ['survey_count','nps_count'], 0)) };
+  return null;
+}
+function npsText(r){ return r ? ('NPS ' + r.nps + ' · ' + r.count + ' 次回访 surveys · 平均 Avg ' + r.avg) : '暂无回访 No survey yet'; }
+function factoryNPS(f){
+  var st = (X.stats && X.stats.factory_nps) || {};
+  var v = st[f];
+  if (v != null) {
+    if (typeof v === 'object') return { nps: num(pick(v, ['nps','score','value'], 0)), count: num(pick(v, ['count','total','surveys'], 0)), avg: num(pick(v, ['avg','average'], 0)) };
+    return { nps: num(v), count: 0, avg: 0 };
+  }
+  return npsOfSurveys(X.surveys.filter(function(sv){ return surveyFactory(sv) === f; }));
+}
+function matchCustomerOrder(c, o, kind){
+  if (!c || !o) return false;
+  if (o.customer_id && o.customer_id === c.id) return true;
+  if (o.crm_customer_id && o.crm_customer_id === c.id) return true;
+  var pk = phoneKey(custPhone(c) || custWhatsapp(c));
+  var ok = phoneKey(pick(o, ['phone','customer_phone','whatsapp'], ''));
+  if (pk && ok && pk === ok) return true;
+  var names = [custName(c), custCompany(c)].filter(Boolean).map(function(x){ return s(x).trim().toLowerCase(); });
+  var onames = [pick(o, ['customer_name','name'], ''), pick(o, ['company'], '')].filter(Boolean)
+    .map(function(x){ return s(x).trim().toLowerCase(); });
+  for (var i = 0; i < names.length; i++) if (onames.indexOf(names[i]) >= 0) return true;
+  return false;
+}
+function custOrderCounts(c){
+  var hw = 0, fu = 0, ga = 0, ft = 0;
+  X.orders.forEach(function(o){ if (matchCustomerOrder(c, o)) { var ff = fordFactory(o); if (ff === 'furniture') fu++; else if (ff === 'foreign_trade') ft++; else if (ff === 'garment') ga++; else hw++; } });
+  S.orders.forEach(function(o){ if (matchCustomerOrder(c, o)) ga++; });
+  return { garment: ga, hardware: hw, furniture: fu, foreign_trade: ft, total: ga + hw + fu + ft };
+}
+function followupList(){
+  var out = [];
+  S.orders.forEach(function(o){
+    if (o.status !== 'delivered') return;
+    var sv = surveyForOrder(o.id, 'bulk', 'garment');
+    if (sv && isContactedSurvey(sv)) return;
+    var base = pick(o, ['delivered_at','delivery_date','updated_at','created_at'], '');
+    out.push({ kind:'bulk', factory:'garment', order:o, orderId:o.id, orderNo:o.order_no || '',
+      customerId:o.crm_customer_id || o.customer_id || '', customerName:o.customer_name || o.company || '—',
+      phone:o.phone || '', delivered:base, due:addDaysStr(base, 2), survey:sv });
+  });
+  X.orders.forEach(function(o){
+    if (o.status !== 'delivered') return;
+    var f = fordFactory(o);
+    var sv = surveyForOrder(o.id, 'factory', f);
+    if (sv && isContactedSurvey(sv)) return;
+    var base = pick(o, ['delivered_at','delivery_date','updated_at','created_at'], '');
+    out.push({ kind:'factory', factory:f, order:o, orderId:o.id, orderNo:o.order_no || '',
+      customerId:o.customer_id || '', customerName:fordCustomerName(o),
+      phone:pick(o, ['phone','customer_phone'], ''), delivered:base, due:addDaysStr(base, 2), survey:sv });
+  });
+  out.sort(function(a, b){ return dateMs(a.due) - dateMs(b.due); });
+  return out;
+}
+function lowSurveyList(){
+  return X.surveys.filter(function(sv){
+    if (!isContactedSurvey(sv) || num(sv.nps) > 6) return false;
+    if (sv.closed === true || sv.handling_status === 'closed' || sv.low_status === 'closed' || sv.status === 'closed') return false;
+    return true;
+  }).sort(function(a, b){ return num(a.nps) - num(b.nps); });
+}
+function overdueList(){
+  var st = X.stats && X.stats.overdue_balances;
+  if (Array.isArray(st)) return st;
+  var out = [];
+  X.orders.forEach(function(o){
+    var bal = fordBalance(o);
+    if (bal <= 0.005 || o.status === 'cancelled') return;
+    var base = pick(o, ['delivered_at','delivery_date'], '');
+    var days = daysSince(base);
+    if (o.status === 'delivered' && days > 0) {
+      out.push({ order_id:o.id, factory:fordFactory(o), order_no:o.order_no, customer_name:fordCustomerName(o),
+        amount:bal, currency:o.currency, overdue_days:days,
+        responsible:pick(o, ['responsible_clerk','assigned_to','created_by','clerk'], '') });
+    }
+  });
+  return out.sort(function(a, b){ return num(b.overdue_days) - num(a.overdue_days); });
+}
+function pendingNewApprovals(){
+  return X.approvals.filter(function(a){ var st = s(a.status || 'pending'); return st === 'pending'; });
+}
+
+/* ================= files ================= */
+function refNorm(x){
+  if (!x) return null;
+  if (typeof x === 'string') return { key:x, name:x.split('/').pop() || 'File', content_type:'', size:0 };
+  return { key: x.key || x.file_key || '', name: x.name || x.file_name || 'File',
+    content_type: x.content_type || x.type || '', size: x.size || 0, url: x.url || '', data: x.data || '' };
+}
+function refsNorm(list){ return arr(list).map(refNorm).filter(Boolean); }
+function isImageRef(ref){ return /image\//.test(ref.content_type || '') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(ref.name || ''); }
+function uploadFx(file, site){
+  if (!file) return Promise.resolve(null);
+  if (file.size > 10 * 1024 * 1024) { toast('文件超过 10MB File over 10MB'); return Promise.resolve(null); }
+  return readFileBase64(file).then(function(b64){
+    return apiJSON('/api/files', 'POST', { site: site, name: file.name,
+      content_type: file.type || 'application/octet-stream', data_base64: b64, size: file.size });
+  }).then(function(res){
+    if (res.ok && res.j && res.j.key) return { key: res.j.key, name: file.name, content_type: file.type || '', size: file.size };
+    toast(errText(res, '文件上传失败 File upload failed'));
+    return null;
+  }).catch(function(){ toast('文件上传失败，请检查网络 File upload failed'); return null; });
+}
+function uploadMany(files, site){
+  var list = Array.prototype.slice.call(files || []);
+  var out = [];
+  function step(i){
+    if (i >= list.length) return Promise.resolve(out);
+    return uploadFx(list[i], site).then(function(ref){ if (ref) out.push(ref); return step(i + 1); });
+  }
+  return step(0);
+}
+function fetchFileBlob(ref){
+  return fetch(API + '/api/files/' + encodeURIComponent(ref.key),
+    { headers: { 'Authorization': 'Bearer ' + (S.session && S.session.token) } })
+    .then(function(r){ return r.ok ? r.blob() : null; });
+}
+function openFileRef(ref){
+  if (!ref) return;
+  if (ref.data) { triggerDownload(ref.data, ref.name); return; }
+  if (ref.url) { window.open(ref.url, '_blank'); return; }
+  if (!ref.key) { toast('文件不在服务器上 File not on server'); return; }
+  var win = window.open('', '_blank');
+  fetchFileBlob(ref).then(function(b){
+    if (!b) { if (win) win.close(); toast('下载失败 Download failed'); return; }
+    var u = URL.createObjectURL(b);
+    if (win) win.location.href = u; else triggerDownload(u, ref.name);
+    setTimeout(function(){ URL.revokeObjectURL(u); }, 60000);
+  }).catch(function(){ if (win) win.close(); toast('下载失败 Download failed'); });
+}
+function hydrateImages(root){
+  qsa('img[data-fx-key]', root).forEach(function(img){
+    var key = img.getAttribute('data-fx-key');
+    if (!key || img.getAttribute('data-fx-done')) return;
+    img.setAttribute('data-fx-done', '1');
+    if (X.imgCache[key]) { img.src = X.imgCache[key]; return; }
+    fetchFileBlob({ key:key }).then(function(b){
+      if (!b) return;
+      var u = URL.createObjectURL(b);
+      X.imgCache[key] = u;
+      qsa('img[data-fx-key]').forEach(function(im){ if (im.getAttribute('data-fx-key') === key) im.src = u; });
+    }).catch(function(){});
+  });
+}
+function fileListHTML(refs, removeAttr){
+  refs = refsNorm(refs);
+  if (!refs.length) return '<span class="muted">暂无文件 No files yet</span>';
+  var h = '<div class="fx-files">';
+  refs.forEach(function(ref, i){
+    h += '<div class="fx-file">';
+    if (isImageRef(ref)) {
+      if (ref.data) h += '<img class="fx-thumb" src="' + esc(ref.data) + '" alt="">';
+      else if (ref.url) h += '<img class="fx-thumb" src="' + esc(ref.url) + '" alt="">';
+      else if (ref.key) h += '<img class="fx-thumb" data-fx-key="' + esc(ref.key) + '" alt="">';
+    }
+    h += '<span class="fn">' + esc(ref.name) + (ref.size ? ' · ' + Math.max(1, Math.round(ref.size / 1024)) + ' KB' : '') + '</span>' +
+      '<span class="fx-actions"><button type="button" class="btn small" data-fx-open-file="' + i + '">打开 Open</button>' +
+      (removeAttr ? '<button type="button" class="btn small danger" ' + removeAttr + '="' + i + '">删除 Remove</button>' : '') +
+      '</span></div>';
+  });
+  return h + '</div>';
+}
+function bindFileOpen(root, refs){
+  refs = refsNorm(refs);
+  qsa('[data-fx-open-file]', root).forEach(function(b){
+    b.onclick = function(){ openFileRef(refs[num(b.getAttribute('data-fx-open-file'))]); };
+  });
+}
+
+/* ================= small UI builders ================= */
+var ICONS = {
+  garment:'<path d="M8 4 4 7l2 3 2-1v11h8V9l2 1 2-3-4-3a4 4 0 0 1-8 0Z"/>',
+  hardware:'<path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7Z"/>',
+  furniture:'<path d="M5 11V7a3 3 0 0 1 3-3h8a3 3 0 0 1 3 3v4"/><path d="M3 13a2 2 0 0 1 4 0v1h10v-1a2 2 0 0 1 4 0v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-3Z"/><path d="M5 20v-2M19 20v-2"/>',
+  crm:'<circle cx="9" cy="8" r="3.2"/><path d="M3 20c.7-3.2 3-4.8 6-4.8s5.3 1.6 6 4.8"/><path d="M16 5.2a3.2 3.2 0 0 1 0 5.9M17.5 15.4c1.9.6 3.2 2.1 3.7 4.6"/>',
+  approvals:'<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.5 2.5 4.5-5.5"/>',
+  plus:'<circle cx="10" cy="8" r="3.5"/><path d="M3.5 20c.8-3.4 3.4-5 6.5-5 1.5 0 2.9.4 4 1.2"/><path d="M18 14v6M15 17h6"/>',
+  box:'<path d="M12 3 3 8l9 5 9-5-9-5Z"/><path d="m3 13 9 5 9-5"/>',
+  search:'<circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.3-4.3"/>',
+  phone:'<path d="M5 4h4l2 5-2.5 1.5a12 12 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2Z"/>',
+  suit:'<path d="M9 3 5 6l3 15h8l3-15-4-3-3 6-3-6Z"/><path d="M12 9v12"/>'
+};
+function icon(name){
+  return '<span class="zptb-entry-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">' + (ICONS[name] || ICONS.box) + '</svg></span>';
+}
+function entryCard(id, iconName, en, zh, descEn, descZh, badge){
+  return '<button type="button" class="entry zptb-entry-card" id="' + id + '">' + icon(iconName) +
+    '<span class="zptb-entry-title-en">' + esc(en) + '</span>' +
+    '<span class="zptb-entry-title-zh">' + esc(zh) + (badge ? ' <span class="badge">' + esc(badge) + '</span>' : '') + '</span>' +
+    '<span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">' + esc(descZh) + '</span>' +
+    '<span class="zptb-entry-desc-en">' + esc(descEn) + '</span></span>' +
+    '<span class="zptb-entry-go">进入 / Open →</span></button>';
+}
+function headHTML(backView, backLabel, titleEnZh, sub, extra){
+  return '<div class="view-head">' + (backView ? backBtn(backView, backLabel || '返回 Back') : '') +
+    '<h1>' + esc(titleEnZh) + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</h1>' +
+    '<span class="spacer"></span>' + (extra || '') + '</div>';
+}
+function fxField(id, label, type, val, attrs){
+  return '<div class="field"><label for="' + id + '">' + esc(label) + '</label>' +
+    '<input id="' + id + '" type="' + (type || 'text') + '" value="' + esc(val == null ? '' : val) + '" ' + (attrs || '') + '></div>';
+}
+function fxTextarea(id, label, val, attrs){
+  return '<div class="field"><label for="' + id + '">' + esc(label) + '</label>' +
+    '<textarea id="' + id + '" ' + (attrs || '') + '>' + esc(val || '') + '</textarea></div>';
+}
+function fxSelect(id, label, options, val){
+  var h = '<div class="field"><label for="' + id + '">' + esc(label) + '</label><select id="' + id + '">';
+  options.forEach(function(o){
+    var v = typeof o === 'object' ? o.value : o, t = typeof o === 'object' ? o.label : o;
+    h += '<option value="' + esc(v) + '"' + (s(v) === s(val) ? ' selected' : '') + '>' + esc(t) + '</option>';
+  });
+  return h + '</select></div>';
+}
+function fxCheck(id, label, checked){
+  return '<label class="fx-check"><input type="checkbox" id="' + id + '"' + (checked ? ' checked' : '') + '><span>' + esc(label) + '</span></label>';
+}
+function val(id){ var el = $(id); return el ? el.value.trim() : ''; }
+function checked(id){ var el = $(id); return !!(el && el.checked); }
+function kvHTML(k, v){ return '<div><div class="k">' + esc(k) + '</div><div class="v">' + v + '</div></div>'; }
+function errorBannerHTML(){
+  if (!X.error) return '';
+  return '<div class="banner err"><b>' + esc(X.error) + '</b> <button type="button" class="btn small" id="fxRetry">重试 Retry</button></div>';
+}
+function bindRetry(){ var b = $('fxRetry'); if (b) b.onclick = function(){ X.error = ''; loadBootstrap(true); }; }
+function noAccessFx(backView){
+  return '<div class="view-head">' + backBtn(backView || 'factorySelect', '返回 Back') + '</div>' +
+    '<div class="banner err"><b>当前账号没有这个页面的权限。</b><br>Your account has no permission for this page. 请联系管理员在工作台里开通。Ask an admin to enable it in the Workbench.</div>';
+}
+function loadingHTML(title){
+  return '<div class="view-head"><h1>' + esc(title || 'Loading 加载中') + '</h1></div><div class="empty">加载中…<br>Loading…</div>';
+}
+function showDlg(html){
+  var dlg = $('dlg'), box = $('dlgIn');
+  box.innerHTML = html;
+  if (dlg && dlg.showModal && !dlg.open) dlg.showModal();
+}
+function closeDlg(){ var dlg = $('dlg'); try { if (dlg && dlg.open) dlg.close(); } catch(e){} }
+function askReason(title, cb){
+  showDlg('<h3>' + esc(title) + '</h3>' +
+    '<div class="field"><label>Reason 原因</label><textarea id="fxReason" rows="3" placeholder="Write the reason 写一下原因"></textarea></div>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">' +
+    '<button type="button" class="btn primary" id="fxReasonOk">提交 Submit</button>' +
+    '<button type="button" class="btn" id="fxReasonNo">取消 Cancel</button></div>');
+  $('fxReasonOk').onclick = function(){ var r = val('fxReason'); closeDlg(); cb(r); };
+  $('fxReasonNo').onclick = closeDlg;
+}
+function downloadCSV(filename, rows){
+  rows = arr(rows);
+  if (!rows.length) { toast('没有可导出的数据 Nothing to export'); return; }
+  var keys = [];
+  rows.forEach(function(r){ if (r && typeof r === 'object') Object.keys(r).forEach(function(k){ if (keys.indexOf(k) < 0) keys.push(k); }); });
+  function cell(v){
+    if (v == null) return '';
+    if (typeof v === 'object') v = JSON.stringify(v);
+    v = s(v);
+    return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v;
+  }
+  var csv = '\ufeff' + keys.map(cell).join(',') + '\n' + rows.map(function(r){
+    return keys.map(function(k){ return cell(r ? r[k] : ''); }).join(',');
+  }).join('\n');
+  var blob = new Blob([csv], { type:'text/csv;charset=utf-8' });
+  var u = URL.createObjectURL(blob);
+  triggerDownload(u, filename);
+  setTimeout(function(){ URL.revokeObjectURL(u); }, 4000);
+}
+function surveyBadgeHTML(orderId, source, factory, status){
+  var sv = surveyForOrder(orderId, source, factory);
+  if (sv && isContactedSurvey(sv)) {
+    var n = num(sv.nps);
+    return '<span class="status ' + (n >= 9 ? 'delivered' : (n <= 6 ? 'pending' : 'producing')) + '">满意度 NPS ' + n + '</span>';
+  }
+  if (status === 'delivered') return '<span class="status pending">待回访 Follow-up due</span>';
+  return '';
+}
+
+/* ================= factory select 选工厂 ================= */
+function unfinishedCount(f){
+  if (f === 'garment') return S.orders.filter(function(o){ return o.status !== 'delivered'; }).length;
+  return X.orders.filter(function(o){ return fordFactory(o) === f && !isDoneStatus(o.status); }).length;
+}
+function factorySelectHTML(){
+  var fp = factoryPerms(), cp = crmPerms();
+  var h = '<div class="view-head"><h1>Select Factory 选择工厂<small>CHOOSE A FACTORY — 点一个工厂开始下单或查订单</small></h1></div>';
+  h += errorBannerHTML();
+  var cards = '';
+  if (can('view')) cards += entryCard('fxGoGarment', 'garment', 'Garment Factory', '制衣工厂',
+    'Bulk garment orders & style library', '制衣大货下单、款式库、查订单',
+    unfinishedCount('garment') ? unfinishedCount('garment') + ' 未完成' : '');
+  if (fp.hardware_view) cards += entryCard('fxGoHardware', 'hardware', 'Hardware Factory', '五金工厂',
+    'Hardware orders & product library', '五金下单、产品库、查订单',
+    unfinishedCount('hardware') ? unfinishedCount('hardware') + ' 未完成' : '');
+  if (fp.furniture_view) cards += entryCard('fxGoFurniture', 'furniture', 'Furniture Factory', '家具工厂',
+    'Furniture orders & product library', '家具下单、产品库、查订单',
+    unfinishedCount('furniture') ? unfinishedCount('furniture') + ' 未完成' : '');
+  if (cp.view) {
+    var fu = followupList().length;
+    cards += entryCard('fxGoCrm', 'crm', 'Customer Management', '客户管理',
+      'Customers, follow-ups & satisfaction', '客户资料、回访、满意度 NPS',
+      fu ? fu + ' 待回访' : (X.customers.length ? X.customers.length + ' 客户' : ''));
+  }
+  if (canAnyApproveAll()) {
+    var ap = pendingApprovalCount() + pendingNewApprovals().length;
+    cards += entryCard('fxGoApprovals', 'approvals', 'Approvals', '待审批',
+      'Garment, hardware, furniture & survey requests', '制衣、五金、家具和调查修改申请',
+      ap ? String(ap) : '');
+  }
+  if (!cards) {
+    h += '<div class="banner err"><b>当前账号还没有开通任何工厂或客户管理权限。</b><br>Your account has no factory or customer-management permission yet. 请联系管理员在工作台里开通。Ask an admin to enable it in the Workbench.</div>';
+    return h;
+  }
+  h += '<div class="entries">' + cards + '</div>';
+  /* 尾款逾期提醒 */
+  var overdue = overdueList();
+  if (overdue.length && (fp.payment_view || cp.amount_view || can('payment_view'))) {
+    h += '<div class="card" style="margin-top:16px"><h2>Overdue Balances 尾款逾期提醒 <small>' + overdue.length + ' 笔 · 点一笔打开订单</small></h2>';
+    overdue.slice(0, 8).forEach(function(od, i){
+      var f = od.factory || 'hardware';
+      var amt = pick(od, ['amount','balance','owing','balance_due'], 0);
+      var days = pick(od, ['overdue_days','days','days_overdue'], 0);
+      var clerk = pick(od, ['responsible','responsible_clerk','assigned_to','clerk','created_by'], '');
+      h += '<button type="button" class="fx-row overdue" data-fx-overdue="' + i + '"><span class="r1">' +
+        '<span class="no">' + esc(od.order_no || '') + '</span><span class="cust">' + esc(od.customer_name || od.customer || '') + '</span>' +
+        '<span class="status pending">' + esc(factShort(f)) + '</span></span>' +
+        '<span class="r2"><span class="fx-red">还欠 Owing ' + money(amt, od.currency) + '</span>' +
+        (days ? '<span>逾期 ' + esc(days) + ' 天 Overdue ' + esc(days) + ' days</span>' : '') +
+        (clerk ? '<span>负责文员 Clerk: ' + esc(clerk) + '</span>' : '') + '</span></button>';
+    });
+    if (overdue.length > 8) h += '<p class="muted">还有 ' + (overdue.length - 8) + ' 笔，在各工厂查订单里看。' + (overdue.length - 8) + ' more in each factory order list.</p>';
+    h += '</div>';
+  }
+  if (!X.loaded && hasAnyNewAccess()) h += '<p class="muted" style="margin-top:12px">正在加载五金/家具/客户数据… Loading hardware, furniture & customer data…</p>';
+  return h;
+}
+function bindFactorySelect(){
+  bindRetry();
+  var g = $('fxGoGarment'); if (g) g.onclick = function(){ go('home'); };
+  var hw = $('fxGoHardware'); if (hw) hw.onclick = function(){ go('factoryHome', { factory:'hardware' }); };
+  var fu = $('fxGoFurniture'); if (fu) fu.onclick = function(){ go('factoryHome', { factory:'furniture' }); };
+  var crm = $('fxGoCrm'); if (crm) crm.onclick = function(){ go('crm'); };
+  var ap = $('fxGoApprovals'); if (ap) ap.onclick = function(){ go('approvalsAll'); };
+  var overdue = overdueList();
+  qsa('[data-fx-overdue]').forEach(function(b){
+    b.onclick = function(){
+      var od = overdue[num(b.getAttribute('data-fx-overdue'))];
+      if (!od) return;
+      var oid = od.order_id || od.id;
+      if (od.factory === 'garment' || od.order_source === 'bulk') go('detail', oid);
+      else go('factoryOrderDetail', { factory: od.factory || 'hardware', orderId: oid });
+    };
+  });
+}
+
+/* 制衣首页后处理：顶部返回选工厂 + 西装定制入口卡；待审批卡移除（移到选工厂页） */
+function postGarmentHome(){
+  var v = $('view'); if (!v) return;
+  var appr = $('eAppr'); if (appr) appr.remove();
+  var head = document.createElement('div');
+  head.className = 'view-head';
+  head.innerHTML = '<button type="button" class="btn" id="fxBackSelect">← Select Factory 选择工厂</button>' +
+    '<h1>Garment Factory 制衣工厂<small>BULK GARMENT ORDERS 制衣大货订单</small></h1>';
+  v.insertBefore(head, v.firstChild);
+  $('fxBackSelect').onclick = function(){ go('factorySelect'); };
+  if (canSuitView()) {
+    var entries = v.querySelector('.entries');
+    if (entries) {
+      var btn = document.createElement('button');
+      btn.type = 'button'; btn.className = 'entry zptb-entry-card'; btn.id = 'fxGoSuit';
+      btn.innerHTML = icon('suit') +
+        '<span class="zptb-entry-title-en">Suit Custom</span>' +
+        '<span class="zptb-entry-title-zh">西装定制</span>' +
+        '<span class="zptb-entry-desc"><span class="zptb-entry-desc-zh">西装量体下单、查西装订单</span>' +
+        '<span class="zptb-entry-desc-en">Suit measurements, orders &amp; search</span></span>' +
+        '<span class="zptb-entry-go">进入 / Open →</span>';
+      btn.onclick = function(){ location.href = 'https://zptb-suit.1316668677.workers.dev/'; };
+      entries.appendChild(btn);
+    }
+  }
+}
+
+/* ================= factory home 五金/家具首页 ================= */
+function factoryHomeHTML(param){
+  var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
+  if (!canFactory(f, 'view')) return noAccessFx('factorySelect');
+  var h = headHTML('factorySelect', '选择工厂 Factories', factName(f), f === 'hardware' ? 'HARDWARE ORDERS 五金订单' : 'FURNITURE ORDERS 家具订单');
+  h += errorBannerHTML();
+  h += '<div class="entries">';
+  if (canFactory(f, 'create')) {
+    h += entryCard('fxNewCust', 'plus', 'New Customer Order', '新客户下单',
+      'First-time customer, saved to customer list', '第一次下单的客户，先存客户再下单');
+    h += entryCard('fxOldCust', 'crm', 'Existing Customer', '老客户下单',
+      'Search customer, load details & history', '搜客户，带出资料、NPS 和历史订单');
+  }
+  h += entryCard('fxProducts', 'box', 'Product Library', '产品库',
+    'Products this factory can supply', '这个工厂能供的产品，选产品直接下单',
+    X.products.filter(function(p){ return p.factory === f && p.active !== false; }).length || '');
+  h += entryCard('fxOrders', 'search', 'Search Orders', '查订单',
+    'Search by customer, phone or order no.', '按客户/电话/单号查，未完成排前面');
+  h += '</div>';
+  var recent = X.orders.filter(function(o){ return fordFactory(o) === f; })
+    .sort(function(a, b){ return dateMs(b.created_at) - dateMs(a.created_at); }).slice(0, 5);
+  if (recent.length) {
+    h += '<div class="card" style="margin-top:16px"><h2>Recent Orders 最近订单</h2>' +
+      recent.map(function(o){ return factoryOrderRowHTML(o); }).join('') + '</div>';
+  }
+  return h;
+}
+function bindFactoryHome(param){
+  var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
+  bindRetry();
+  var n = $('fxNewCust'); if (n) n.onclick = function(){ go('factoryCustomerPick', { factory:f, mode:'new' }); };
+  var o = $('fxOldCust'); if (o) o.onclick = function(){ go('factoryCustomerPick', { factory:f, mode:'old' }); };
+  var p = $('fxProducts'); if (p) p.onclick = function(){ go('productLibrary', { factory:f }); };
+  var l = $('fxOrders'); if (l) l.onclick = function(){ go('factoryOrders', { factory:f }); };
+  bindFactoryOrderRows();
+}
+function factoryOrderRowHTML(o){
+  var f = fordFactory(o);
+  var items = fordItems(o);
+  var summary = items.slice(0, 3).map(function(it){ return it.name || it.model || ''; }).filter(Boolean).join('、');
+  var canAmt = factoryPerms().payment_view;
+  var bal = fordBalance(o);
+  var overdue = !isDoneStatus(o.status) && o.delivery_date && daysSince(o.delivery_date) > 0;
+  return '<button type="button" class="fx-row' + (overdue ? ' overdue' : '') + '" data-fx-ford="' + esc(o.id) + '" data-fx-ffact="' + f + '">' +
+    '<span class="r1"><span class="no">' + esc(o.order_no || '—') + '</span>' +
+    '<span class="cust">' + esc(fordCustomerName(o)) + '</span>' + fStatusHTML(o.status) +
+    surveyBadgeHTML(o.id, 'factory', f, o.status) +
+    (overdue ? '<span class="status" style="background:#c0392b;color:#fff">已逾期 Overdue</span>' : '') + '</span>' +
+    '<span class="r2">' + (summary ? '<span>' + esc(summary) + (items.length > 3 ? ' 等' + items.length + '项' : '') + '</span>' : '') +
+    '<span>' + esc(pick(o, ['phone','customer_phone'], '')) + '</span>' +
+    (canAmt ? '<span>' + money(fordTotal(o), o.currency) + (bal > 0.005 ? ' · <span class="fx-red">还欠 Owing ' + money(bal, o.currency) + '</span>' : ' · <span class="fx-green">已付清 Paid</span>') + '</span>' : '') +
+    '<span>交货 Delivery ' + fmtDate(o.delivery_date) + '</span></span></button>';
+}
+function bindFactoryOrderRows(root){
+  qsa('[data-fx-ford]', root).forEach(function(b){
+    b.onclick = function(){ go('factoryOrderDetail', { factory: b.getAttribute('data-fx-ffact'), orderId: b.getAttribute('data-fx-ford') }); };
+  });
+}
+
+/* ================= customer create (shared, duplicate handling) ================= */
+function saveCustomerFlow(data, existingId, onDone, onUseExisting, force){
+  var path = existingId ? '/api/crm/customers/' + encodeURIComponent(existingId) : '/api/crm/customers';
+  var method = existingId ? 'PATCH' : 'POST';
+  return apiJSON(path, method, { customer: data, force: !!force }).then(function(res){
+    if (res.status === 409 && res.j && arr(res.j.duplicates).length) {
+      var dups = res.j.duplicates;
+      var h = '<h3>Possible Duplicate Customer 可能已有这个客户</h3>' +
+        '<p style="line-height:1.7">系统里已有电话/名字相近的客户。点一个直接用已有客户，或确认是新客户再强制新建。<br>' +
+        '<span class="en">A similar customer already exists. Tap one to use it, or force-create a new customer.</span></p>';
+      dups.forEach(function(c, i){
+        h += '<button type="button" class="fx-dlg-row" data-fx-dup="' + i + '"><b>' + esc(custName(c)) + '</b> ' +
+          esc(custCompany(c)) + '<br><span class="muted">' + esc(custPhone(c) || custWhatsapp(c)) + ' · ' +
+          esc(custArea(c)) + ' · ' + esc(custTypeLabel(c.type)) + '</span></button>';
+      });
+      h += '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:14px">' +
+        '<button type="button" class="btn primary" id="fxDupForce">Force Create 强制新建</button>' +
+        '<button type="button" class="btn" id="fxDupCancel">取消 Cancel</button></div>';
+      showDlg(h);
+      qsa('[data-fx-dup]').forEach(function(b){
+        b.onclick = function(){
+          var c = dups[num(b.getAttribute('data-fx-dup'))];
+          closeDlg();
+          if (onUseExisting) onUseExisting(c);
+          else toast('已存在这个客户 Customer already exists: ' + custName(c));
+        };
+      });
+      $('fxDupForce').onclick = function(){ closeDlg(); saveCustomerFlow(data, existingId, onDone, onUseExisting, true); };
+      $('fxDupCancel').onclick = closeDlg;
+      return null;
+    }
+    if (!res.ok) { toast(errText(res, '客户保存失败 Customer save failed')); return null; }
+    var cust = (res.j && (res.j.customer || res.j)) || {};
+    if (!cust.id && existingId) cust.id = existingId;
+    return loadBootstrap(true).then(function(){
+      var saved = cust.id ? (custById(cust.id) || cust) : null;
+      if (!saved) {
+        var pk = phoneKey(data.phone || data.whatsapp);
+        saved = X.customers.filter(function(c){ return pk && phoneKey(custPhone(c) || custWhatsapp(c)) === pk; })
+          .sort(function(a, b){ return dateMs(b.created_at) - dateMs(a.created_at); })[0] || cust;
+      }
+      toast('客户已保存 Customer saved');
+      if (onDone) onDone(saved);
+      return saved;
+    });
+  }).catch(function(){ toast('客户保存失败，请检查网络 Customer save failed'); return null; });
+}
+
+/* ================= new / existing customer for factory order ================= */
+function factoryCustomerPickHTML(param){
+  var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
+  var mode = param && param.mode === 'new' ? 'new' : 'old';
+  if (!canFactory(f, 'create')) return noAccessFx('factorySelect');
+  var key = f + ':' + mode;
+  if (X.pickState.key !== key) X.pickState = { key:key, q:'' };
+  var h = '<div class="view-head"><button type="button" class="btn" id="fxPickBack">← ' + esc(factShort(f)) + '</button>' +
+    '<h1>' + (mode === 'new' ? 'New Customer Order 新客户下单' : 'Existing Customer 老客户下单') +
+    '<small>' + esc(factName(f)) + '</small></h1></div>';
+  h += errorBannerHTML();
+  if (mode === 'new') {
+    h += '<form id="fxNewCustForm" class="fx-form"><div class="card"><h2>Customer Details 客户资料 <small>先存客户，再填订单</small></h2><div class="grid">' +
+      fxField('fcnName', 'Customer Name 客户名称 *', 'text', '', 'placeholder="例：John Banda / ABC Ltd"') +
+      fxField('fcnCompany', 'Company 公司', 'text', '') +
+      fxField('fcnContact', 'Contact Person 联系人', 'text', '') +
+      fxField('fcnPhone', 'Phone 电话 *', 'tel', '', 'placeholder="例：0971 000000"') +
+      fxField('fcnWhatsapp', 'WhatsApp', 'tel', '', 'placeholder="同电话可留空 Same as phone if blank"') +
+      fxField('fcnArea', 'Area 区域', 'text', '', 'placeholder="例：Lusaka / Chongwe / Kitwe"') +
+      fxSelect('fcnType', 'Customer Type 客户类型', CUST_TYPES.map(function(t){ return { value:t.code, label:t.en + ' ' + t.zh }; }), 'individual') +
+      '</div><button type="submit" class="btn primary block" style="min-height:52px;font-size:17px;margin-top:14px">Save Customer & Continue 保存客户，继续下单</button>' +
+      '<p class="muted">如果电话/名字和已有客户重复，会弹窗让你选用已有客户，不会重复建。Duplicates will prompt you to pick the existing customer.</p>' +
+      '</div></form>';
+    return h;
+  }
+  var q = X.pickState.q.trim().toLowerCase();
+  var list = X.customers.filter(function(c){
+    return !q || contains(custName(c), q) || contains(custCompany(c), q) ||
+      contains(custPhone(c), q) || contains(custWhatsapp(c), q) || contains(custArea(c), q);
+  }).sort(function(a, b){ return dateMs(b.updated_at || b.created_at) - dateMs(a.updated_at || a.created_at); });
+  h += '<div class="searchbar"><input type="search" id="fxPickQ" placeholder="Search name, phone, company 搜名字/电话/公司" value="' + esc(X.pickState.q) + '">' +
+    '<button type="button" class="btn" id="fxPickNew">＋ New Customer 新客户</button></div>';
+  if (!list.length) h += '<div class="empty">没有找到客户。点「新客户」先建客户。<br>No customer found. Tap New Customer first.</div>';
+  list.forEach(function(c){
+    var counts = custOrderCounts(c);
+    var nps = personalNPS(c);
+    h += '<button type="button" class="pick-row" data-fx-pick-cust="' + esc(c.id) + '">' +
+      '<span class="nm">' + esc(custName(c)) + '</span> <span class="mt">' +
+      esc([custCompany(c), custPhone(c) || custWhatsapp(c), custArea(c)].filter(Boolean).join(' · ')) +
+      '<br>' + esc(npsText(nps)) + ' · 历史订单 Orders ' + counts.total +
+      '（' + esc(factShort(f)) + ' ' + counts[f] + '）</span></button>';
+  });
+  return h;
+}
+function bindFactoryCustomerPick(param){
+  var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
+  var mode = param && param.mode === 'new' ? 'new' : 'old';
+  bindRetry();
+  $('fxPickBack').onclick = function(){ go('factoryHome', { factory:f }); };
+  if (mode === 'new') {
+    $('fxNewCustForm').onsubmit = function(e){
+      e.preventDefault();
+      var name = val('fcnName'), phone = val('fcnPhone');
+      if (!name || !phone) { toast('客户名称和电话必填 Name and phone are required'); return; }
+      var data = { name:name, company:val('fcnCompany'), contact_name:val('fcnContact'),
+        phone:phone, whatsapp:val('fcnWhatsapp') || phone, area:val('fcnArea'), type:val('fcnType'),
+        status:'active', interested_factories:[f], source:'order', assigned_to:myName() };
+      saveCustomerFlow(data, null,
+        function(c){ go('factoryOrderForm', { factory:f, customerId:c.id }); },
+        function(c){ go('factoryOrderForm', { factory:f, customerId:c.id }); });
+    };
+    return;
+  }
+  var inp = $('fxPickQ');
+  inp.oninput = function(){
+    X.pickState.q = inp.value;
+    var pos = inp.selectionStart;
+    render();
+    var n = $('fxPickQ'); n.focus(); try { n.setSelectionRange(pos, pos); } catch(e){}
+  };
+  $('fxPickNew').onclick = function(){ go('factoryCustomerPick', { factory:f, mode:'new' }); };
+  qsa('[data-fx-pick-cust]').forEach(function(b){
+    b.onclick = function(){ go('factoryOrderForm', { factory:f, customerId:b.getAttribute('data-fx-pick-cust') }); };
+  });
+}
+
+/* 制衣老客户列表合并 CRM 客户 */
+function postPickCustomer(){
+  var v = $('view'); if (!v) return;
+  loadBootstrap(false);
+  var q = (typeof pickQuery !== 'undefined' ? pickQuery : '').trim().toLowerCase();
+  var localIds = {}, localPhones = {};
+  S.customers.forEach(function(c){ localIds[c.id] = 1; var pk = phoneKey(c.phone); if (pk) localPhones[pk] = 1; });
+  var list = X.customers.filter(function(c){
+    if (localIds[c.id]) return false;
+    var pk = phoneKey(custPhone(c) || custWhatsapp(c));
+    if (pk && localPhones[pk]) return false;
+    return !q || contains(custName(c), q) || contains(custCompany(c), q) ||
+      contains(custPhone(c), q) || contains(custWhatsapp(c), q);
+  });
+  if (!list.length) return;
+  var box = document.createElement('div');
+  box.innerHTML = '<div class="card" style="margin-top:14px"><h2>Customer Management Customers 客户管理里的客户 <small>点一个带出资料下制衣单</small></h2>' +
+    list.slice(0, 30).map(function(c){
+      var counts = custOrderCounts(c);
+      return '<button type="button" class="pick-row" data-fx-crm-pick="' + esc(c.id) + '">' +
+        '<span class="nm">' + esc(custName(c)) + '</span> <span class="mt">' +
+        esc([custCompany(c), custPhone(c) || custWhatsapp(c), custArea(c)].filter(Boolean).join(' · ')) +
+        '<br>' + esc(npsText(personalNPS(c))) + ' · 历史订单 Orders ' + counts.total + '</span></button>';
+    }).join('') + '</div>';
+  v.appendChild(box);
+  qsa('[data-fx-crm-pick]', box).forEach(function(b){
+    b.onclick = function(){ go('orderForm', { mode:'new', crmCustomerId:b.getAttribute('data-fx-crm-pick') }); };
+  });
+}
+/* 制衣下单预填 CRM 客户 + 保存后关联 customer_id */
+function postOrderForm(param){
+  if (!param || !param.crmCustomerId) return;
+  var c = custById(param.crmCustomerId);
+  if (!c) { loadBootstrap(false); return; }
+  var n = $('custName'), co = $('custCompany'), ph = $('custPhone');
+  if (n && !n.value) n.value = custContact(c) || custName(c);
+  if (co && !co.value) co.value = custCompany(c) || (custContact(c) ? custName(c) : '');
+  if (ph && !ph.value) ph.value = custPhone(c) || custWhatsapp(c);
+}
+var origSubmitOrder = submitOrder;
+submitOrder = function(param, dupConfirmed){
+  var before = {};
+  S.orders.forEach(function(o){ before[o.id] = 1; });
+  var r = origSubmitOrder(param, dupConfirmed);
+  if (param && param.crmCustomerId) {
+    var fresh = S.orders.filter(function(o){ return !before[o.id]; });
+    if (fresh.length) {
+      var o = fresh[fresh.length - 1];
+      o.crm_customer_id = param.crmCustomerId;
+      o.customer_id = param.crmCustomerId;
+      o._dirty = true; o.updated_at = Date.now();
+      saveOrders(); renderSyncbar();
+    }
+  }
+  return r;
+};
+/* 制衣订单详情满意度卡 */
+function fillBulkSurveyCard(){
+  var box = $('fxBulkSurvey');
+  if (!box) return;
+  var oid = box.getAttribute('data-order-id');
+  var o = findOrder(oid);
+  if (!o) return;
+  var sv = surveyForOrder(oid, 'bulk', 'garment');
+  var h = '<h2>Satisfaction Follow-up 满意度回访</h2>';
+  if (sv && isContactedSurvey(sv)) {
+    h += '<p>已回访 Surveyed · <b class="fx-amt">NPS ' + num(sv.nps) + '</b>' +
+      (sv.reason ? '<br><span class="muted">' + esc(sv.reason) + '</span>' : '') + '</p>';
+    if (crmPerms().survey) h += '<button type="button" class="btn" id="fxBulkSurveyBtn">View / Edit Survey 查看/修改回访</button>';
+  } else if (o.status === 'delivered') {
+    h += '<p class="muted">已交货，还没回访。到期日 Due ' + esc(addDaysStr(pick(o, ['delivered_at','delivery_date'], ''), 2) || '—') +
+      '（交货后 2 天）。Delivered — follow-up due 2 days after delivery.</p>';
+    if (crmPerms().survey) h += '<button type="button" class="btn primary" id="fxBulkSurveyBtn">Start Follow-up 开始回访</button>';
+    else h += '<p class="muted">当前账号没有回访权限。No survey permission.</p>';
+  } else {
+    h += '<p class="muted">交货后开始回访。Follow-up starts after delivery.</p>';
+  }
+  box.innerHTML = h;
+  var b = $('fxBulkSurveyBtn');
+  if (b) b.onclick = function(){
+    go('surveyForm', { customerId:o.crm_customer_id || o.customer_id || '', orderId:o.id,
+      orderSource:'bulk', factory:'garment', orderNo:o.order_no, customerName:o.customer_name,
+      backView:'detail', backParam:o.id });
+  };
+}
+function postDetail(param){
+  var v = $('view'); if (!v) return;
+  var o = findOrder(param);
+  if (!o) return;
+  var box = document.createElement('div');
+  box.className = 'card'; box.id = 'fxBulkSurvey'; box.setAttribute('data-order-id', o.id);
+  v.appendChild(box);
+  loadBootstrap(false).then(fillBulkSurveyCard);
+  fillBulkSurveyCard();
+}
+
+/* ================= factory order form 五金/家具订单表单 ================= */
+function blankFoItem(){
+  return { product_id:'', name:'', model:'', category:'', spec:'', size:'', material:'', color:'',
+    surface_treatment:'', length:'', width:'', height:'', board_material:'', fabric:'',
+    custom_requirements:'', needs_installation:false, packaging:'', stock_type:'in_stock',
+    qty:1, unit:'pcs', unit_price:'', delivered_qty:0, remark:'', files:[], save_to_library:false };
+}
+function foItemFields(f){
+  var fields = [
+    ['name','Product Name 产品名称 *','text'], ['model','Model 型号','text'],
+    ['category','Category 类别','text'], ['spec','Specification 规格','text'],
+    ['size','Size 尺寸','text'], ['material','Material 材质','text'],
+    ['color','Colour 颜色','text'], ['surface_treatment','Surface Treatment 表面处理','text']
+  ];
+  if (f === 'furniture') {
+    fields = fields.concat([
+      ['length','Length 长','text'], ['width','Width 宽','text'], ['height','Height 高','text'],
+      ['board_material','Board Material 板材','text'], ['fabric','Fabric 面料','text'],
+      ['custom_requirements','Custom Requirements 定制要求','text']
+    ]);
+  }
+  if (f === 'hardware') fields.push(['packaging','Packaging 包装','text']);
+  return fields;
+}
+function initFo(param){
+  var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
+  var key = f + ':' + (param.orderId || ('new:' + (param.customerId || '')));
+  if (X.fo && X.fo.key === key) return X.fo;
+  var existing = param.orderId ? fordById(param.orderId) : null;
+  var items = existing && fordItems(existing).length
+    ? fordItems(existing).map(function(it){ var b = blankFoItem(); for (var k in it) b[k] = it[k]; b.files = refsNorm(it.files || it.photos || it.attachments); return b; })
+    : [blankFoItem()];
+  X.fo = { key:key, factory:f, orderId:param.orderId || '', customerId:param.customerId || (existing ? existing.customer_id : ''),
+    existing: existing ? clone(existing) : null, items:items,
+    attachments: existing ? refsNorm(existing.attachments) : [] };
+  return X.fo;
+}
+function factoryOrderFormHTML(param){
+  var fo = initFo(param);
+  var f = fo.factory, isEdit = !!fo.orderId;
+  if (isEdit && !fo.existing) return '<div class="view-head">' + backBtn('factoryOrders', '返回订单列表 Orders') + '</div><div class="empty">订单不存在或还没加载<br>Order not found</div>';
+  if (isEdit ? !canFactory(f, 'edit') : !canFactory(f, 'create')) return noAccessFx('factorySelect');
+  var cust = fo.customerId ? custById(fo.customerId) : null;
+  var o = fo.existing || {};
+  var h = '<div class="view-head"><button type="button" class="btn" id="foBack">← ' +
+    (isEdit ? '返回订单 Back' : esc(factShort(f))) + '</button><h1>' +
+    (isEdit ? 'Edit Order 编辑订单' : 'New Order 新订单') + '<small>' + esc(factName(f)) +
+    (isEdit ? ' · ' + esc(o.order_no || '') : '') + '</small></h1></div>';
+  h += errorBannerHTML();
+  h += '<form id="foForm" class="fx-form">';
+  h += '<div class="card"><h2>Customer 客户</h2>';
+  if (cust) {
+    h += '<div class="fx-kv">' + kvHTML('Name 名称', esc(custName(cust))) +
+      kvHTML('Company 公司', esc(custCompany(cust) || '—')) +
+      kvHTML('Phone / WhatsApp 电话', esc(custPhone(cust) || custWhatsapp(cust) || '—')) +
+      kvHTML('Area 区域', esc(custArea(cust) || '—')) + '</div>';
+  } else if (isEdit) {
+    h += '<p><b>' + esc(fordCustomerName(o)) + '</b> <span class="muted">' + esc(pick(o, ['phone','customer_phone'], '')) + '</span></p>';
+  } else {
+    h += '<p class="muted">还没选客户。No customer selected yet.</p>';
+  }
+  if (!isEdit) h += '<div class="fx-actions" style="margin-top:10px"><button type="button" class="btn small" id="foChangeCust">Change Customer 换客户</button></div>';
+  h += '</div>';
+  var methods = [
+    { value:'pickup', label:'Customer Pickup 客户自取' },
+    { value:'factory_delivery', label:'Factory Delivery 工厂送货' },
+    { value:'courier', label:'Courier / Logistics 快递/物流' }
+  ];
+  if (f === 'furniture') methods.push({ value:'installation', label:'Delivery + Installation 送货并安装' });
+  h += '<div class="card"><h2>Delivery & Payment 交货与付款</h2><div class="grid">' +
+    fxField('foDeliveryDate', 'Delivery Date 交货日期 *', 'date', fmtDate(o.delivery_date) === '—' ? '' : fmtDate(o.delivery_date)) +
+    fxSelect('foDeliveryMethod', 'Delivery Method 交货方式', methods, o.delivery_method || 'factory_delivery') +
+    fxField('foDeliveryAddress', 'Delivery Address 交货地址', 'text', o.delivery_address || '') +
+    fxSelect('foCurrency', 'Currency 币种', CURRENCIES.map(function(c){ return { value:c.code, label:c.label }; }), normCur(o.currency)) +
+    (factoryPerms().payment_view
+      ? fxField('foDeposit', 'Deposit Paid 订金已付', 'number', o.deposit == null ? 0 : o.deposit, 'min="0" step="0.01" inputmode="decimal"')
+      : '<input type="hidden" id="foDeposit" value="' + esc(o.deposit || 0) + '">') +
+    fxField('foResponsible', 'Responsible Clerk 负责文员', 'text', pick(o, ['responsible_clerk','assigned_to','created_by'], myName())) +
+    '</div>' + fxTextarea('foRemark', 'Remark 备注', o.remark || '') +
+    '<div class="field" style="margin-top:10px"><label>Order Attachments 订单附件（图纸/照片/文件）</label>' +
+    '<input type="file" id="foAttachInput" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip">' +
+    '<div id="foAttachList">' + fileListHTML(fo.attachments, 'data-fo-attach-remove') + '</div></div></div>';
+  h += '<div id="foItems"></div>';
+  h += '<button type="button" class="btn block" id="foAddItem">＋ Add Item 再加一项</button>';
+  h += '<div class="card" style="margin-top:14px"><h2>Totals 合计</h2><div class="totals" id="foTotals"></div></div>';
+  if (isEdit) {
+    h += '<div class="card"><h2>Edit Reason 修改原因</h2>' +
+      fxTextarea('foReason', 'Reason 原因（没有直接修改权限时提交审批用）', '') +
+      '<p class="muted">保存后如果需要审批，会提示已提交审批，批准前订单保持原样。If approval is required, you will be told it was submitted and the order stays unchanged until approved.</p></div>';
+  }
+  h += '<button type="submit" class="btn primary block" id="foSubmit" style="min-height:52px;font-size:17px">' +
+    (isEdit ? 'Save Changes 保存修改' : 'Submit Order 提交订单') + '</button></form>';
+  return h;
+}
+function foItemHTML(fo, it, idx){
+  var f = fo.factory;
+  var products = X.products.filter(function(p){ return p.factory === f && p.active !== false; });
+  var h = '<div class="fx-item" data-fo-item="' + idx + '"><div class="fx-actions"><h3 style="flex:1">Item ' + (idx + 1) + ' 第' + (idx + 1) + '项</h3>' +
+    (fo.items.length > 1 ? '<button type="button" class="btn small danger" data-fo-remove="' + idx + '">删除 Remove</button>' : '') + '</div>';
+  h += '<div class="field"><label>Pick from Product Library 从产品库选（也可下面手填）</label>' +
+    '<select data-fo-product="' + idx + '"><option value="">— Manual entry 手填 —</option>' +
+    products.map(function(p){
+      return '<option value="' + esc(p.id) + '"' + (it.product_id === p.id ? ' selected' : '') + '>' +
+        esc([p.name, p.model, p.spec].filter(Boolean).join(' · ')) + '</option>';
+    }).join('') + '</select></div>';
+  h += '<div class="grid" style="margin-top:12px">';
+  foItemFields(f).forEach(function(fd){
+    h += '<div class="field"><label>' + esc(fd[1]) + '</label>' +
+      '<input type="' + fd[2] + '" data-fo-f="' + fd[0] + '" value="' + esc(it[fd[0]] == null ? '' : it[fd[0]]) + '"></div>';
+  });
+  if (f === 'furniture') {
+    h += '<div class="field"><label>Installation 安装</label><label class="fx-check">' +
+      '<input type="checkbox" data-fo-f="needs_installation"' + (it.needs_installation ? ' checked' : '') + '>' +
+      '<span>Needs installation 需要安装</span></label></div>';
+  }
+  h += '<div class="field"><label>Stock Type 现货/定制</label><select data-fo-f="stock_type">' +
+    [['in_stock','In Stock 现货'],['custom','Custom 定制'],['both','Either 现货/定制都可以']].map(function(op){
+      return '<option value="' + op[0] + '"' + (it.stock_type === op[0] ? ' selected' : '') + '>' + op[1] + '</option>';
+    }).join('') + '</select></div>';
+  h += '<div class="field"><label>Quantity 数量 *</label><input type="number" min="0" step="0.01" inputmode="decimal" data-fo-f="qty" value="' + esc(it.qty) + '"></div>';
+  h += '<div class="field"><label>Unit 单位</label><input type="text" data-fo-f="unit" value="' + esc(it.unit || 'pcs') + '" placeholder="pcs / set / m"></div>';
+  h += '<div class="field"><label>Unit Price 单价</label><input type="number" min="0" step="0.01" inputmode="decimal" data-fo-f="unit_price" value="' + esc(it.unit_price) + '"></div>';
+  h += '<div class="field"><label>Amount 金额</label><div class="fx-amt" data-fo-amount="' + idx + '">—</div></div>';
+  h += '<div class="field"><label>Item Remark 本项备注</label><input type="text" data-fo-f="remark" value="' + esc(it.remark || '') + '"></div>';
+  h += '</div>';
+  h += '<div class="field" style="margin-top:10px"><label>Drawings / Photos 图纸/照片</label>' +
+    '<input type="file" data-fo-files="' + idx + '" multiple accept="image/*,.pdf,.doc,.docx,.zip">' +
+    '<div data-fo-filelist="' + idx + '">' + fileListHTML(it.files, 'data-fo-file-remove') + '</div></div>';
+  if (factoryPerms().product_manage) {
+    h += '<label class="fx-check"><input type="checkbox" data-fo-f="save_to_library"' + (it.save_to_library ? ' checked' : '') + '>' +
+      '<span>Save to Product Library 保存到产品库</span></label>';
+  }
+  return h + '</div>';
+}
+function collectFo(){
+  var fo = X.fo; if (!fo) return;
+  qsa('[data-fo-item]').forEach(function(box){
+    var idx = num(box.getAttribute('data-fo-item'));
+    var it = fo.items[idx]; if (!it) return;
+    qsa('[data-fo-f]', box).forEach(function(inp){
+      var k = inp.getAttribute('data-fo-f');
+      it[k] = inp.type === 'checkbox' ? inp.checked : inp.value.trim();
+    });
+    it.qty = num(it.qty); it.unit_price = num(it.unit_price);
+    it.amount = it.qty * it.unit_price;
+  });
+}
+function updateFoTotals(){
+  var fo = X.fo; if (!fo || !$('foTotals')) return;
+  collectFo();
+  var cur = val('foCurrency') || 'K';
+  var total = 0, qty = 0;
+  fo.items.forEach(function(it, idx){
+    total += num(it.amount); qty += num(it.qty);
+    var el = document.querySelector('[data-fo-amount="' + idx + '"]');
+    if (el) el.textContent = money(it.amount, cur);
+  });
+  var dep = num(val('foDeposit'));
+  var h = '<div><span class="lab">Total Qty 总数量</span><span class="tv">' + fmtMoney(qty) + '</span></div>' +
+    '<div><span class="lab">Total 总金额</span><span class="tv">' + money(total, cur) + '</span></div>';
+  if (factoryPerms().payment_view) {
+    h += '<div><span class="lab">Deposit 订金</span><span class="tv">' + money(dep, cur) + '</span></div>' +
+      '<div><span class="lab">Balance 尾款</span><span class="tv">' + money(total - dep, cur) + '</span></div>';
+  }
+  $('foTotals').innerHTML = h;
+}
+function renderFoItems(){
+  var fo = X.fo; if (!fo || !$('foItems')) return;
+  $('foItems').innerHTML = fo.items.map(function(it, idx){ return foItemHTML(fo, it, idx); }).join('');
+  hydrateImages($('foItems'));
+  qsa('[data-fo-item]').forEach(function(box){
+    var idx = num(box.getAttribute('data-fo-item'));
+    qsa('[data-fo-f]', box).forEach(function(inp){
+      inp.oninput = updateFoTotals; inp.onchange = updateFoTotals;
+    });
+    var sel = box.querySelector('[data-fo-product]');
+    if (sel) sel.onchange = function(){
+      collectFo();
+      var p = prodById(sel.value);
+      var it = fo.items[idx];
+      it.product_id = sel.value || '';
+      if (p) {
+        ['name','model','category','spec','size','material','color','surface_treatment','length','width','height',
+         'board_material','fabric','custom_requirements','packaging','unit'].forEach(function(k){
+          if (p[k] != null && p[k] !== '') it[k] = p[k];
+        });
+        if (p.reference_price != null && p.reference_price !== '') it.unit_price = num(p.reference_price);
+        if (p.stock_type) it.stock_type = p.stock_type === 'both' ? 'in_stock' : p.stock_type;
+        if (p.needs_installation != null) it.needs_installation = !!p.needs_installation;
+        var photos = refsNorm(p.photos);
+        if (photos.length && !arr(it.files).length) it.files = photos;
+      }
+      renderFoItems(); updateFoTotals();
+    };
+    var fileInp = box.querySelector('[data-fo-files]');
+    if (fileInp) fileInp.onchange = function(){
+      collectFo();
+      uploadMany(fileInp.files, 'factory').then(function(refs){
+        fo.items[idx].files = refsNorm(fo.items[idx].files).concat(refs);
+        renderFoItems(); updateFoTotals();
+      });
+    };
+    bindFileOpen(box, fo.items[idx].files);
+    qsa('[data-fo-file-remove]', box).forEach(function(b){
+      b.onclick = function(){
+        collectFo();
+        fo.items[idx].files.splice(num(b.getAttribute('data-fo-file-remove')), 1);
+        renderFoItems(); updateFoTotals();
+      };
+    });
+  });
+  qsa('[data-fo-remove]').forEach(function(b){
+    b.onclick = function(){
+      collectFo();
+      fo.items.splice(num(b.getAttribute('data-fo-remove')), 1);
+      if (!fo.items.length) fo.items = [blankFoItem()];
+      renderFoItems(); updateFoTotals();
+    };
+  });
+}
+function bindFactoryOrderForm(param){
+  var fo = initFo(param);
+  bindRetry();
+  $('foBack').onclick = function(){
+    if (fo.orderId) go('factoryOrderDetail', { factory:fo.factory, orderId:fo.orderId });
+    else go('factoryHome', { factory:fo.factory });
+  };
+  var cc = $('foChangeCust');
+  if (cc) cc.onclick = function(){ go('factoryCustomerPick', { factory:fo.factory, mode:'old' }); };
+  renderFoItems(); updateFoTotals();
+  ['foCurrency','foDeposit'].forEach(function(id){ var el = $(id); if (el) { el.oninput = updateFoTotals; el.onchange = updateFoTotals; } });
+  function bindAttach(){
+    var list = $('foAttachList');
+    if (list) {
+      list.innerHTML = fileListHTML(fo.attachments, 'data-fo-attach-remove');
+      hydrateImages(list); bindFileOpen(list, fo.attachments);
+      qsa('[data-fo-attach-remove]', list).forEach(function(b){
+        b.onclick = function(){ fo.attachments.splice(num(b.getAttribute('data-fo-attach-remove')), 1); bindAttach(); };
+      });
+    }
+  }
+  bindAttach();
+  var att = $('foAttachInput');
+  if (att) att.onchange = function(){
+    uploadMany(att.files, 'factory').then(function(refs){ fo.attachments = fo.attachments.concat(refs); bindAttach(); att.value = ''; });
+  };
+  $('foAddItem').onclick = function(){ collectFo(); fo.items.push(blankFoItem()); renderFoItems(); updateFoTotals(); };
+  $('foForm').onsubmit = function(e){ e.preventDefault(); submitFactoryOrder(); };
+}
+function submitFactoryOrder(){
+  var fo = X.fo; if (!fo) return;
+  collectFo();
+  var f = fo.factory, isEdit = !!fo.orderId;
+  var cust = fo.customerId ? custById(fo.customerId) : null;
+  if (!isEdit && !cust) { toast('请先选客户 Please select a customer first'); go('factoryCustomerPick', { factory:f, mode:'old' }); return; }
+  var deliveryDate = val('foDeliveryDate');
+  if (!deliveryDate) { toast('请填交货日期 Delivery date required'); return; }
+  for (var i = 0; i < fo.items.length; i++) {
+    if (!s(fo.items[i].name).trim()) { toast('第 ' + (i + 1) + ' 项还没填产品名称 Item ' + (i + 1) + ' name missing'); return; }
+    if (num(fo.items[i].qty) <= 0) { toast('第 ' + (i + 1) + ' 项数量要大于 0 Item ' + (i + 1) + ' quantity must be over 0'); return; }
+  }
+  var btn = $('foSubmit');
+  if (btn) { btn.disabled = true; btn.textContent = 'Saving 保存中…'; }
+  function fail(msg){ toast(msg); if (btn) { btn.disabled = false; btn.textContent = isEdit ? 'Save Changes 保存修改' : 'Submit Order 提交订单'; } }
+  /* 勾了保存到产品库的先建产品 */
+  var toSave = fo.items.filter(function(it){ return it.save_to_library && !it._savedProductId; });
+  function saveProducts(idx){
+    if (idx >= toSave.length) return Promise.resolve(true);
+    var it = toSave[idx];
+    var product = { factory:f, name:it.name, model:it.model, category:it.category, spec:it.spec, size:it.size,
+      material:it.material, color:it.color, surface_treatment:it.surface_treatment,
+      length:it.length, width:it.width, height:it.height, board_material:it.board_material, fabric:it.fabric,
+      custom_requirements:it.custom_requirements, needs_installation:!!it.needs_installation, packaging:it.packaging,
+      unit:it.unit, reference_price:num(it.unit_price), currency:val('foCurrency'),
+      stock_type:it.stock_type, photos:refsNorm(it.files), active:true };
+    return apiJSON('/api/factory/products', 'POST', { product:product }).then(function(res){
+      if (!res.ok) { fail(errText(res, '保存到产品库失败 Save to product library failed')); return false; }
+      var p = (res.j && (res.j.product || res.j)) || {};
+      if (p.id) { it.product_id = p.id; it._savedProductId = p.id; }
+      return saveProducts(idx + 1);
+    }).catch(function(){ fail('保存到产品库失败，请检查网络 Save to library failed'); return false; });
+  }
+  saveProducts(0).then(function(ok){
+    if (!ok) return;
+    var currency = val('foCurrency') || 'K';
+    var deposit = factoryPerms().payment_view ? num(val('foDeposit')) : num((fo.existing || {}).deposit);
+    var items = fo.items.map(function(it){
+      var c = clone(it);
+      delete c.save_to_library; delete c._savedProductId;
+      c.qty = num(c.qty); c.unit_price = num(c.unit_price); c.amount = c.qty * c.unit_price;
+      c.delivered_qty = num(c.delivered_qty);
+      c.files = refsNorm(c.files);
+      return c;
+    });
+    var total = items.reduce(function(sum, it){ return sum + it.amount; }, 0);
+    var order = isEdit ? clone(fo.existing) : {};
+    order.factory = f;
+    order.customer_id = fo.customerId || order.customer_id || '';
+    if (cust) {
+      order.customer_name = custName(cust); order.company = custCompany(cust);
+      order.phone = custPhone(cust) || custWhatsapp(cust); order.whatsapp = custWhatsapp(cust);
+      order.area = custArea(cust);
+    }
+    order.delivery_date = deliveryDate;
+    order.delivery_method = val('foDeliveryMethod');
+    order.delivery_address = val('foDeliveryAddress');
+    order.currency = currency;
+    order.deposit = deposit;
+    order.total = total;
+    order.items = items;
+    order.attachments = refsNorm(fo.attachments);
+    order.remark = val('foRemark');
+    order.responsible_clerk = val('foResponsible') || myName();
+    if (!isEdit) {
+      order.status = 'pending';
+      order.created_by = myName();
+      order.payments = deposit > 0 ? [{ id:uid(), amount:deposit, currency:curIso(currency), rate:1,
+        converted:deposit, date:todayStr(), method:'cash', received_by_name:myName(),
+        remark:'Deposit 订金', is_deposit:true, created_at:Date.now() }] : [];
+      order.delivery_records = [];
+    } else if (factoryPerms().payment_view) {
+      /* 编辑改订金时同步订金那笔付款，不重复算 */
+      var pays = arr(order.payments).filter(function(p){ return !p.is_deposit; });
+      if (deposit > 0) pays.unshift({ id:(arr(order.payments).filter(function(p){ return p.is_deposit; })[0] || {}).id || uid(),
+        amount:deposit, currency:curIso(currency), rate:1, converted:deposit, date:todayStr(),
+        method:'cash', received_by_name:myName(), remark:'Deposit 订金', is_deposit:true, created_at:Date.now() });
+      order.payments = pays;
+    }
+    var reason = isEdit ? val('foReason') : '';
+    var path = isEdit ? '/api/factory/orders/' + encodeURIComponent(fo.orderId) : '/api/factory/orders';
+    return apiJSON(path, isEdit ? 'PATCH' : 'POST', { order:order, reason:reason }).then(function(res){
+      if (res.status === 202 || (res.j && res.j.approval_required)) {
+        toast('已提交审批，批准前订单保持原样 Submitted for approval — order unchanged until approved');
+        X.fo = null;
+        return loadBootstrap(true).then(function(){
+          if (isEdit) go('factoryOrderDetail', { factory:f, orderId:fo.orderId });
+          else go('factoryOrders', { factory:f });
+        });
+      }
+      if (!res.ok) { fail(errText(res, '订单保存失败 Order save failed')); return; }
+      var saved = (res.j && (res.j.order || res.j)) || {};
+      var oid = saved.id || fo.orderId;
+      X.fo = null;
+      toast('订单已保存 Order saved' + (saved.order_no ? ' · ' + saved.order_no : ''));
+      return loadBootstrap(true).then(function(){
+        if (oid) go('factoryOrderDetail', { factory:f, orderId:oid });
+        else go('factoryOrders', { factory:f });
+      });
+    }).catch(function(){ fail('订单保存失败，请检查网络 Order save failed'); });
+  });
+}
+
+/* ================= factory orders list 查订单 ================= */
+function factoryOrdersHTML(param){
+  var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
+  if (!canFactory(f, 'view')) return noAccessFx('factorySelect');
+  if (!X.foList || X.foList.factory !== f) X.foList = { factory:f, q:'', status:'all' };
+  var st = X.foList;
+  var h = '<div class="view-head"><button type="button" class="btn" id="foListBack">← ' + esc(factShort(f)) + '</button>' +
+    '<h1>Search Orders 查订单<small>' + esc(factName(f)) + ' · 未完成排前面，按交货日期</small></h1><span class="spacer"></span>' +
+    (factoryPerms().export ? '<button type="button" class="btn" id="foExport">Export CSV 导出</button>' : '') + '</div>';
+  h += errorBannerHTML();
+  h += '<div class="searchbar"><input type="search" id="foListQ" placeholder="Search customer, phone, order no. 搜客户/电话/单号" value="' + esc(st.q) + '"></div>';
+  h += '<div class="fx-tabs">' + [{ code:'all', en:'All', zh:'全部' }].concat(FSTATUSES).map(function(x){
+    return '<button type="button" class="chip' + (st.status === x.code ? ' on' : '') + '" data-fo-status="' + x.code + '">' + x.en + ' ' + x.zh + '</button>';
+  }).join('') + '</div>';
+  var q = st.q.trim().toLowerCase();
+  var list = X.orders.filter(function(o){
+    if (fordFactory(o) !== f) return false;
+    if (st.status !== 'all' && (o.status || 'pending') !== st.status) return false;
+    if (!q) return true;
+    var hay = [o.order_no, fordCustomerName(o), o.company, o.phone, o.customer_phone,
+      fordItems(o).map(function(it){ return (it.name || '') + ' ' + (it.model || ''); }).join(' ')].join(' ');
+    return contains(hay, q);
+  }).sort(function(a, b){
+    var da = isDoneStatus(a.status) ? 1 : 0, db = isDoneStatus(b.status) ? 1 : 0;
+    if (da !== db) return da - db;
+    if (!da) return dateMs(a.delivery_date) - dateMs(b.delivery_date);
+    return dateMs(b.created_at) - dateMs(a.created_at);
+  });
+  X.foList.current = list;
+  if (!list.length) h += '<div class="empty">没有找到订单。<br>No orders found.</div>';
+  h += list.map(function(o){ return factoryOrderRowHTML(o); }).join('');
+  return h;
+}
+function bindFactoryOrders(param){
+  var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
+  bindRetry();
+  $('foListBack').onclick = function(){ go('factoryHome', { factory:f }); };
+  var inp = $('foListQ');
+  inp.oninput = function(){
+    X.foList.q = inp.value;
+    var pos = inp.selectionStart;
+    render();
+    var n = $('foListQ'); n.focus(); try { n.setSelectionRange(pos, pos); } catch(e){}
+  };
+  qsa('[data-fo-status]').forEach(function(b){
+    b.onclick = function(){ X.foList.status = b.getAttribute('data-fo-status'); render(); };
+  });
+  var ex = $('foExport');
+  if (ex) ex.onclick = function(){
+    var canAmt = factoryPerms().payment_view;
+    downloadCSV(f + '-orders-' + todayStr() + '.csv', arr(X.foList.current).map(function(o){
+      var row = { order_no:o.order_no || '', factory:f, customer:fordCustomerName(o),
+        phone:pick(o, ['phone','customer_phone'], ''), status:o.status || 'pending',
+        delivery_date:fmtDate(o.delivery_date), items:fordItems(o).map(function(it){ return (it.name || '') + ' x' + num(it.qty); }).join('; ') };
+      if (canAmt) { row.currency = curIso(normCur(o.currency)); row.total = fordTotal(o); row.paid = fordPaid(o); row.balance = fordBalance(o); }
+      return row;
+    }));
+  };
+  bindFactoryOrderRows();
+}
+
+/* ================= factory order detail 订单详情 ================= */
+function deliveryMethodLabel(code){
+  var map = { pickup:'Customer Pickup 客户自取', factory_delivery:'Factory Delivery 工厂送货',
+    courier:'Courier / Logistics 快递/物流', installation:'Delivery + Installation 送货并安装' };
+  return map[code] || s(code || '—');
+}
+function itemSpecText(it){
+  var parts = [];
+  [['model','Model 型号'],['category','Category 类别'],['spec','Spec 规格'],['size','Size 尺寸'],
+   ['material','Material 材质'],['color','Colour 颜色'],['surface_treatment','Surface 表面处理'],
+   ['board_material','Board 板材'],['fabric','Fabric 面料'],['packaging','Packaging 包装']].forEach(function(fd){
+    if (it[fd[0]]) parts.push(fd[1] + ': ' + it[fd[0]]);
+  });
+  var dims = [it.length, it.width, it.height].filter(Boolean).join(' × ');
+  if (dims) parts.push('L×W×H 长×宽×高: ' + dims);
+  if (it.custom_requirements) parts.push('Custom 定制要求: ' + it.custom_requirements);
+  if (it.needs_installation) parts.push('Needs installation 需要安装');
+  parts.push(it.stock_type === 'custom' ? 'Custom 定制' : 'In Stock 现货');
+  if (it.remark) parts.push('Remark 备注: ' + it.remark);
+  return parts.join(' · ');
+}
+function factoryOrderDetailHTML(param){
+  var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
+  var o = param && param.orderId ? fordById(param.orderId) : null;
+  if (!canFactory(f, 'view')) return noAccessFx('factorySelect');
+  if (!o) return '<div class="view-head"><button type="button" class="btn" id="fodBack">← Orders 订单列表</button></div><div class="empty">订单不存在或还没加载<br>Order not found</div>';
+  f = fordFactory(o);
+  var fp = factoryPerms();
+  var canEdit = canFactory(f, 'edit');
+  var cust = o.customer_id ? custById(o.customer_id) : null;
+  var h = '<div class="view-head"><button type="button" class="btn" id="fodBack">← Orders 订单列表</button>' +
+    '<h1>' + esc(o.order_no || 'Order 订单') + '<small>' + esc(factName(f)) + ' · ORDER DETAIL 订单详情</small></h1><span class="spacer"></span>' +
+    (canEdit ? '<button type="button" class="btn" id="fodEdit">✎ Edit 编辑订单</button>' : '') + '</div>';
+  h += errorBannerHTML();
+  var bal = fordBalance(o);
+  h += '<div class="card"><div class="fx-kv">' +
+    kvHTML('Customer 客户', esc(fordCustomerName(o)) + (cust ? ' <button type="button" class="btn small" id="fodCust">Customer Page 客户页</button>' : '')) +
+    kvHTML('Company 公司', esc(o.company || (cust ? custCompany(cust) : '') || '—')) +
+    kvHTML('Phone / WhatsApp 电话', esc(pick(o, ['phone','customer_phone','whatsapp'], cust ? (custPhone(cust) || custWhatsapp(cust)) : '') || '—')) +
+    kvHTML('Status 状态', fStatusHTML(o.status)) +
+    kvHTML('Delivery Date 交货日期', esc(fmtDate(o.delivery_date))) +
+    kvHTML('Delivery Method 交货方式', esc(deliveryMethodLabel(o.delivery_method))) +
+    kvHTML('Delivery Address 交货地址', esc(o.delivery_address || '—')) +
+    kvHTML('Responsible Clerk 负责文员', esc(pick(o, ['responsible_clerk','assigned_to','created_by'], '—'))) +
+    kvHTML('Ordered 下单日期', esc(fmtDate(o.created_at))) +
+    (fp.payment_view
+      ? kvHTML('Total 总金额', money(fordTotal(o), o.currency)) +
+        kvHTML('Paid 已收', money(fordPaid(o), o.currency)) +
+        kvHTML('Balance 尾款', bal > 0.005 ? '<span class="fx-red">' + money(bal, o.currency) + '</span>' : '<span class="fx-green">Paid in full 已付清</span>')
+      : '') +
+    '</div>' + (o.remark ? '<p style="margin-top:10px"><b>Remark 备注：</b>' + esc(o.remark) + '</p>' : '') + '</div>';
+
+  /* 明细 + 进度/部分交货 */
+  h += '<div class="card"><h2>Items & Progress 明细与进度 <small>填每项已交数量，保存进度</small></h2>';
+  fordItems(o).forEach(function(it, idx){
+    h += '<div class="fx-item"><div class="fx-actions"><h3 style="flex:1">' + esc(it.name || 'Item') +
+      (it.model ? ' <small>' + esc(it.model) + '</small>' : '') + '</h3>' +
+      (fp.payment_view ? '<span class="fx-amt">' + money(itemAmount(it), o.currency) + '</span>' : '') + '</div>' +
+      '<p class="muted" style="margin:0 0 8px">' + esc(itemSpecText(it)) + '</p>' +
+      '<div class="fx-kv">' + kvHTML('Quantity 数量', fmtMoney(it.qty) + ' ' + esc(it.unit || '')) +
+      (fp.payment_view ? kvHTML('Unit Price 单价', money(it.unit_price, o.currency)) : '') +
+      kvHTML('Delivered 已交', fmtMoney(it.delivered_qty) + ' ' + esc(it.unit || '')) + '</div>' +
+      (arr(it.files).length || arr(it.photos).length ? '<div data-fod-itemfiles="' + idx + '">' + fileListHTML(it.files || it.photos) + '</div>' : '') +
+      (canEdit ? '<div class="field" style="margin-top:10px;max-width:260px"><label>Delivered Qty 已交数量（部分交货填这里）</label>' +
+        '<input type="number" min="0" step="0.01" inputmode="decimal" data-fod-delqty="' + idx + '" value="' + esc(num(it.delivered_qty)) + '"></div>' : '') +
+      '</div>';
+  });
+  if (canEdit) {
+    h += '<div class="grid"><div class="field"><label>Status 状态</label><select id="fodStatus">' +
+      FSTATUSES.map(function(x){ return '<option value="' + x.code + '"' + ((o.status || 'pending') === x.code ? ' selected' : '') + '>' + x.en + ' ' + x.zh + '</option>'; }).join('') +
+      '</select></div></div>' +
+      '<button type="button" class="btn primary" id="fodSaveProgress" style="margin-top:12px">Save Progress 保存进度</button>' +
+      '<p class="muted">全部交完把状态改成「已交货」，之后就可以开始满意度回访。Set Delivered when everything is handed over, then start the satisfaction follow-up.</p>';
+  }
+  h += '</div>';
+
+  /* 附件 */
+  h += '<div class="card"><h2>Attachments 附件</h2><div id="fodAttachList">' + fileListHTML(o.attachments) + '</div>' +
+    (canEdit ? '<div style="margin-top:10px"><input type="file" id="fodAttachInput" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip"><p class="muted">选文件后立即上传保存。Files upload and save immediately.</p></div>' : '') + '</div>';
+
+  /* 付款 */
+  if (fp.payment_view) {
+    var pays = arr(o.payments);
+    h += '<div class="card"><h2>Payments 付款记录</h2>';
+    if (!pays.length && num(o.deposit) > 0) {
+      h += '<p>Deposit 订金 <b>' + money(o.deposit, o.currency) + '</b></p>';
+    } else if (!pays.length) {
+      h += '<p class="muted">还没有付款记录。No payments yet.</p>';
+    }
+    pays.forEach(function(p, idx){
+      var pc = curByIso(p.currency || curIso(normCur(o.currency)));
+      h += '<div class="fx-row"><span class="r1"><span class="no">' + pc.sym + fmtMoney(p.amount) + ' ' + esc(p.currency || '') + '</span>' +
+        (p.is_deposit ? '<span class="status producing">Deposit 订金</span>' : '') +
+        '<span class="muted">折合 Converted ' + money(p.converted != null ? p.converted : p.amount, o.currency) +
+        (num(p.rate) && num(p.rate) !== 1 ? ' · 汇率 Rate ' + esc(p.rate) : '') + '</span></span>' +
+        '<span class="r2"><span>' + esc(fmtDate(p.date || p.created_at)) + '</span>' +
+        '<span>' + esc(payMethodObj(p.method).en + ' ' + payMethodObj(p.method).zh) + '</span>' +
+        '<span>' + esc(p.received_by_name || p.received_by || '') + '</span>' +
+        (p.remark ? '<span>' + esc(p.remark) + '</span>' : '') + '</span>' +
+        '<span class="fx-actions" style="margin-top:8px">' +
+        ((p.receipt_key || p.receipt) ? '<button type="button" class="btn small" data-fod-receipt="' + idx + '">Receipt 收据</button>' : '') +
+        (p.id ? '<button type="button" class="btn small danger" data-fod-paydel="' + esc(p.id) + '">Request Delete 申请删付款</button>' : '') +
+        '</span></div>';
+    });
+    if (fp.payment_add) {
+      h += '<hr class="divider"><h3 style="margin:0 0 10px">Add Payment 添加付款</h3><div class="grid fx-form">' +
+        fxField('fodPayAmount', 'Amount 金额 *', 'number', '', 'min="0" step="0.01" inputmode="decimal"') +
+        fxSelect('fodPayCurrency', 'Currency 币种', CURRENCIES.map(function(c){ return { value:c.iso, label:c.label }; }), curIso(normCur(o.currency))) +
+        fxField('fodPayRate', 'Exchange Rate 汇率（折到订单币种）', 'number', 1, 'min="0" step="0.0001" inputmode="decimal"') +
+        fxField('fodPayDate', 'Date 日期', 'date', todayStr()) +
+        fxSelect('fodPayMethod', 'Method 方式', PAY_METHODS.map(function(m){ return { value:m.code, label:m.en + ' ' + m.zh }; }), 'cash') +
+        fxField('fodPayRemark', 'Remark 备注', 'text', '') +
+        '</div><p class="muted" id="fodPayConverted"></p>' +
+        '<div class="field"><label>Receipt Photo 收据照片（可选）</label><input type="file" id="fodPayReceipt" accept="image/*,.pdf"></div>' +
+        '<button type="button" class="btn primary" id="fodAddPay" style="margin-top:12px">Add Payment 添加付款</button>';
+    }
+    h += '</div>';
+  }
+
+  /* 打印 + 交货记录 */
+  h += '<div class="card"><h2>Print & Delivery 打印与交货</h2><div class="fx-actions">' +
+    '<button type="button" class="btn" id="fodPrintQuote">Print Quotation 打印报价单</button>' +
+    '<button type="button" class="btn" id="fodPrintConfirm">Print Confirmation 打印确认单</button>' +
+    '<button type="button" class="btn" id="fodPrintDelivery">Print Delivery Note 打印交货单</button></div>';
+  var records = arr(o.delivery_records);
+  if (records.length) {
+    h += '<hr class="divider"><h3 style="margin:0 0 8px">Delivery Records 交货记录</h3>';
+    records.forEach(function(r, idx){
+      h += '<div class="fx-row"><span class="r1"><b>' + esc(fmtDate(r.date || r.created_at)) + '</b>' +
+        '<span>收货人 Receiver: ' + esc(r.receiver || r.received_by || '—') + '</span></span>' +
+        (r.remark ? '<span class="r2"><span>' + esc(r.remark) + '</span></span>' : '') +
+        ((r.photo || r.signature || r.signature_photo) ? '<div data-fod-delphoto="' + idx + '">' + fileListHTML([r.photo || r.signature || r.signature_photo]) + '</div>' : '') +
+        '</div>';
+    });
+  }
+  if (canEdit) {
+    h += '<hr class="divider"><h3 style="margin:0 0 10px">Record Delivery 记录交货（签字照片）</h3><div class="grid fx-form">' +
+      fxField('fodDelDate', 'Delivery Date 交货日期', 'date', todayStr()) +
+      fxField('fodDelReceiver', 'Receiver Name 收货人姓名', 'text', '') +
+      fxField('fodDelRemark', 'Remark 备注', 'text', '') +
+      '</div><div class="field" style="margin-top:8px"><label>Signed Delivery Note Photo 签字交货单照片</label>' +
+      '<input type="file" id="fodDelPhoto" accept="image/*,.pdf"></div>' +
+      fxCheck('fodDelMark', 'Mark order as Delivered 同时把订单标为已交货', o.status !== 'delivered') +
+      '<button type="button" class="btn primary" id="fodAddDelivery" style="margin-top:10px">Save Delivery Record 保存交货记录</button>';
+  }
+  h += '</div>';
+
+  /* 满意度 */
+  var sv = surveyForOrder(o.id, 'factory', f);
+  h += '<div class="card"><h2>Satisfaction Follow-up 满意度回访</h2>';
+  if (sv && isContactedSurvey(sv)) {
+    h += '<p>已回访 Surveyed · <b class="fx-amt">NPS ' + num(sv.nps) + '</b>' +
+      (sv.reason ? '<br><span class="muted">' + esc(sv.reason) + '</span>' : '') + '</p>';
+    if (crmPerms().survey) h += '<button type="button" class="btn" id="fodSurvey">View / Edit Survey 查看/修改回访</button>';
+  } else if (o.status === 'delivered') {
+    h += '<p class="muted">已交货，还没回访。到期日 Due ' + esc(addDaysStr(pick(o, ['delivered_at','delivery_date'], ''), 2) || '—') + '（交货后 2 天）。</p>';
+    if (crmPerms().survey) h += '<button type="button" class="btn primary" id="fodSurvey">Start Follow-up 开始回访</button>';
+    else h += '<p class="muted">当前账号没有回访权限。No survey permission.</p>';
+  } else {
+    h += '<p class="muted">交货后开始回访。Follow-up starts after delivery.</p>';
+  }
+  h += '</div>';
+
+  /* 删除 */
+  if (canEdit || canFactory(f, 'create')) {
+    h += '<div class="card"><h2>Delete Order 删除订单</h2>' +
+      '<p class="muted">提交删除申请后，要有审批权限的人批准才会删除；批准前订单保持原样。Deletion needs approval — the order stays unchanged until approved.</p>' +
+      '<button type="button" class="btn danger" id="fodDelete">Request Delete 申请删除</button></div>';
+  }
+  return h;
+}
+function patchFactoryOrder(o, changes, reason, doneMsg){
+  var order = clone(o);
+  for (var k in changes) order[k] = changes[k];
+  return apiJSON('/api/factory/orders/' + encodeURIComponent(o.id), 'PATCH', { order:order, reason:reason || '' })
+    .then(function(res){
+      if (res.status === 202 || (res.j && res.j.approval_required)) {
+        toast('已提交审批，批准前订单保持原样 Submitted for approval — unchanged until approved');
+      } else if (!res.ok) {
+        toast(errText(res, '保存失败 Save failed'));
+        return false;
+      } else toast(doneMsg || '已保存 Saved');
+      return loadBootstrap(true).then(function(){ render(); return true; });
+    }).catch(function(){ toast('保存失败，请检查网络 Save failed'); return false; });
+}
+function bindFactoryOrderDetail(param){
+  var o = param && param.orderId ? fordById(param.orderId) : null;
+  var f = o ? fordFactory(o) : (param && param.factory === 'furniture' ? 'furniture' : 'hardware');
+  bindRetry();
+  var back = $('fodBack'); if (back) back.onclick = function(){ go('factoryOrders', { factory:f }); };
+  if (!o) return;
+  var edit = $('fodEdit'); if (edit) edit.onclick = function(){ X.fo = null; go('factoryOrderForm', { factory:f, orderId:o.id }); };
+  var custBtn = $('fodCust'); if (custBtn) custBtn.onclick = function(){ go('crmCustomer', { id:o.customer_id, tab:f }); };
+  fordItems(o).forEach(function(it, idx){
+    var box = document.querySelector('[data-fod-itemfiles="' + idx + '"]');
+    if (box) bindFileOpen(box, it.files || it.photos);
+  });
+  var attList = $('fodAttachList'); if (attList) bindFileOpen(attList, o.attachments);
+  arr(o.delivery_records).forEach(function(r, idx){
+    var box = document.querySelector('[data-fod-delphoto="' + idx + '"]');
+    if (box) bindFileOpen(box, [r.photo || r.signature || r.signature_photo]);
+  });
+  var saveProg = $('fodSaveProgress');
+  if (saveProg) saveProg.onclick = function(){
+    var items = clone(fordItems(o));
+    qsa('[data-fod-delqty]').forEach(function(inp){
+      var idx = num(inp.getAttribute('data-fod-delqty'));
+      if (items[idx]) items[idx].delivered_qty = num(inp.value);
+    });
+    var status = val('fodStatus') || o.status;
+    var changes = { items:items, status:status };
+    if (status === 'delivered' && !o.delivered_at) changes.delivered_at = todayStr();
+    patchFactoryOrder(o, changes, 'Progress update 进度更新', '进度已保存 Progress saved');
+  };
+  var attInp = $('fodAttachInput');
+  if (attInp) attInp.onchange = function(){
+    uploadMany(attInp.files, 'factory').then(function(refs){
+      if (!refs.length) return;
+      patchFactoryOrder(o, { attachments: refsNorm(o.attachments).concat(refs) }, 'Add attachment 添加附件', '附件已保存 Attachment saved');
+    });
+  };
+  /* payments */
+  function updateConverted(){
+    var el = $('fodPayConverted'); if (!el) return;
+    var amt = num(val('fodPayAmount')), rate = num(val('fodPayRate')) || 1;
+    el.textContent = amt ? ('折合订单币种 Converted: ' + money(amt * rate, o.currency)) : '';
+  }
+  ['fodPayAmount','fodPayRate'].forEach(function(id){ var el = $(id); if (el) el.oninput = updateConverted; });
+  var addPay = $('fodAddPay');
+  if (addPay) addPay.onclick = function(){
+    var amt = num(val('fodPayAmount'));
+    if (amt <= 0) { toast('请填付款金额 Payment amount required'); return; }
+    var rate = num(val('fodPayRate')) || 1;
+    var receiptInp = $('fodPayReceipt');
+    var file = receiptInp && receiptInp.files && receiptInp.files[0];
+    addPay.disabled = true;
+    (file ? uploadFx(file, 'factory') : Promise.resolve(null)).then(function(ref){
+      var payment = { id:uid(), amount:amt, currency:val('fodPayCurrency'), rate:rate, converted:amt * rate,
+        date:val('fodPayDate') || todayStr(), method:val('fodPayMethod'), remark:val('fodPayRemark'),
+        received_by_name:myName(), created_at:Date.now() };
+      if (ref) { payment.receipt_key = ref.key; payment.receipt_name = ref.name; payment.receipt = ref; }
+      return apiJSON('/api/factory/orders/' + encodeURIComponent(o.id) + '/payments', 'POST', { payment:payment });
+    }).then(function(res){
+      addPay.disabled = false;
+      if (res && res.status === 202) { toast('已提交审批 Submitted for approval'); }
+      else if (!res || !res.ok) { toast(errText(res, '付款保存失败 Payment save failed')); return; }
+      else toast('付款已保存 Payment saved');
+      loadBootstrap(true).then(function(){ render(); });
+    }).catch(function(){ addPay.disabled = false; toast('付款保存失败，请检查网络 Payment save failed'); });
+  };
+  qsa('[data-fod-receipt]').forEach(function(b){
+    b.onclick = function(){
+      var p = arr(o.payments)[num(b.getAttribute('data-fod-receipt'))];
+      if (p) openFileRef(refNorm(p.receipt || { key:p.receipt_key, name:p.receipt_name || 'Receipt' }));
+    };
+  });
+  qsa('[data-fod-paydel]').forEach(function(b){
+    b.onclick = function(){
+      var pid = b.getAttribute('data-fod-paydel');
+      askReason('Request Delete Payment 申请删除付款', function(reason){
+        apiJSON('/api/factory/orders/' + encodeURIComponent(o.id) + '/payments/' + encodeURIComponent(pid) + '/delete-request',
+          'POST', { reason:reason }).then(function(res){
+          if (!res.ok && res.status !== 202) { toast(errText(res, '申请失败 Request failed')); return; }
+          toast('删付款申请已提交，批准后才会删除 Delete request submitted');
+          loadBootstrap(true).then(function(){ render(); });
+        }).catch(function(){ toast('申请失败，请检查网络 Request failed'); });
+      });
+    };
+  });
+  /* print */
+  var pq = $('fodPrintQuote'); if (pq) pq.onclick = function(){ printFactoryDoc(o, 'quotation'); };
+  var pc = $('fodPrintConfirm'); if (pc) pc.onclick = function(){ printFactoryDoc(o, 'confirmation'); };
+  var pd = $('fodPrintDelivery'); if (pd) pd.onclick = function(){ printFactoryDoc(o, 'delivery'); };
+  /* delivery record */
+  var addDel = $('fodAddDelivery');
+  if (addDel) addDel.onclick = function(){
+    var photoInp = $('fodDelPhoto');
+    var file = photoInp && photoInp.files && photoInp.files[0];
+    addDel.disabled = true;
+    (file ? uploadFx(file, 'factory') : Promise.resolve(null)).then(function(ref){
+      var record = { id:uid(), date:val('fodDelDate') || todayStr(), receiver:val('fodDelReceiver'),
+        remark:val('fodDelRemark'), recorded_by:myName(), created_at:Date.now() };
+      if (ref) record.photo = ref;
+      var changes = { delivery_records: arr(o.delivery_records).concat([record]) };
+      if (checked('fodDelMark')) { changes.status = 'delivered'; changes.delivered_at = record.date; }
+      return patchFactoryOrder(o, changes, 'Delivery record 交货记录', '交货记录已保存 Delivery record saved');
+    }).then(function(){ addDel.disabled = false; });
+  };
+  var survey = $('fodSurvey');
+  if (survey) survey.onclick = function(){
+    go('surveyForm', { customerId:o.customer_id || '', orderId:o.id, orderSource:'factory', factory:f,
+      orderNo:o.order_no, customerName:fordCustomerName(o),
+      backView:'factoryOrderDetail', backParam:{ factory:f, orderId:o.id } });
+  };
+  var del = $('fodDelete');
+  if (del) del.onclick = function(){
+    askReason('Request Delete Order 申请删除订单', function(reason){
+      apiJSON('/api/factory/orders/' + encodeURIComponent(o.id) + '/delete-request', 'POST', { reason:reason })
+        .then(function(res){
+          if (!res.ok && res.status !== 202) { toast(errText(res, '申请失败 Request failed')); return; }
+          toast('删除申请已提交，批准后才会删除 Delete request submitted');
+          loadBootstrap(true).then(function(){ render(); });
+        }).catch(function(){ toast('申请失败，请检查网络 Request failed'); });
+    });
+  };
+}
+function printFactoryDoc(o, kind){
+  var f = fordFactory(o);
+  var titles = { quotation:['Quotation', '报价单'], confirmation:['Order Confirmation', '订单确认单'], delivery:['Delivery Note', '交货单'] };
+  var t = titles[kind] || titles.quotation;
+  var showAmt = kind !== 'delivery' && factoryPerms().payment_view;
+  var cust = o.customer_id ? custById(o.customer_id) : null;
+  var rows = fordItems(o).map(function(it, i){
+    var qty = kind === 'delivery' ? (num(it.delivered_qty) || num(it.qty)) : num(it.qty);
+    return '<tr><td>' + (i + 1) + '</td><td><b>' + esc(it.name || '') + '</b>' +
+      (it.model ? '<br>' + esc(it.model) : '') + '<br><small>' + esc(itemSpecText(it)) + '</small></td>' +
+      '<td class="c">' + fmtMoney(qty) + ' ' + esc(it.unit || '') + '</td>' +
+      (showAmt ? '<td class="r">' + money(it.unit_price, o.currency) + '</td><td class="r">' + money(itemAmount(it), o.currency) + '</td>' : '') +
+      '</tr>';
+  }).join('');
+  var total = fordTotal(o), paid = fordPaid(o), bal = total - paid;
+  var doc = '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>' + t[0] + ' ' + esc(o.order_no || '') + '</title>' +
+    '<style>body{font-family:-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;color:#17293c;padding:28px;max-width:860px;margin:0 auto}' +
+    '.head{border-bottom:4px solid #f5b921;padding-bottom:12px;margin-bottom:16px}.brand{font-size:26px;font-weight:800;color:#10304f;letter-spacing:1px}' +
+    '.brand span{color:#b97e06}h1{font-size:21px;margin:6px 0 0;color:#10304f}.sub{color:#5c7189;font-size:13px}' +
+    '.meta{display:flex;flex-wrap:wrap;gap:6px 28px;font-size:14px;margin:12px 0}' +
+    'table{border-collapse:collapse;width:100%;margin:10px 0}th,td{border:1px solid #b9c8d8;padding:8px 10px;font-size:13.5px;text-align:left;vertical-align:top}' +
+    'th{background:#10304f;color:#fff}td.c{text-align:center}td.r{text-align:right}.totals{text-align:right;font-size:15px;line-height:1.9}' +
+    '.totals b{color:#10304f}.sign{display:flex;gap:40px;margin-top:48px;font-size:14px}.sign div{flex:1;border-top:1px solid #5c7189;padding-top:8px}' +
+    '@media print{body{padding:8px}}</style></head><body>' +
+    '<div class="head"><div class="brand">ZPTB <span>' + esc(FACT[f].en.toUpperCase()) + '</span></div>' +
+    '<h1>' + t[0] + ' ' + t[1] + '</h1><div class="sub">' + esc(factName(f)) + ' · Chongwe, Zambia</div></div>' +
+    '<div class="meta"><span>Order No. 订单号：<b>' + esc(o.order_no || '—') + '</b></span>' +
+    '<span>Date 日期：<b>' + esc(fmtDate(o.created_at) === '—' ? todayStr() : fmtDate(o.created_at)) + '</b></span>' +
+    '<span>Customer 客户：<b>' + esc(fordCustomerName(o)) + '</b></span>' +
+    (o.company || (cust && custCompany(cust)) ? '<span>Company 公司：' + esc(o.company || custCompany(cust)) + '</span>' : '') +
+    '<span>Phone 电话：' + esc(pick(o, ['phone','customer_phone'], cust ? custPhone(cust) : '') || '—') + '</span>' +
+    '<span>Delivery Date 交货日期：<b>' + esc(fmtDate(o.delivery_date)) + '</b></span>' +
+    '<span>Delivery 交货方式：' + esc(deliveryMethodLabel(o.delivery_method)) + '</span>' +
+    (o.delivery_address ? '<span>Address 地址：' + esc(o.delivery_address) + '</span>' : '') + '</div>' +
+    '<table><tr><th>#</th><th>Item 产品</th><th>Qty 数量</th>' +
+    (showAmt ? '<th>Unit Price 单价</th><th>Amount 金额</th>' : '') + '</tr>' + rows + '</table>' +
+    (showAmt ? '<div class="totals">Total 总金额：<b>' + money(total, o.currency) + '</b><br>' +
+      'Deposit / Paid 已收：' + money(paid, o.currency) + '<br>Balance 尾款：<b>' + money(Math.max(0, bal), o.currency) + '</b></div>' : '') +
+    (o.remark ? '<p>Remark 备注：' + esc(o.remark) + '</p>' : '') +
+    (kind === 'delivery'
+      ? '<p>Please check the goods on receipt and sign below. 请当面点清货物后签字确认。</p>' +
+        '<div class="sign"><div>Delivered by 送货人签字 / Date 日期</div><div>Received by 收货人签字 / Date 日期</div></div>'
+      : '<div class="sign"><div>ZPTB Signature 工厂签字 / Date 日期</div><div>Customer Signature 客户签字 / Date 日期</div></div>') +
+    '</body></html>';
+  var win = window.open('', '_blank');
+  if (!win) { toast('浏览器拦住了打印窗口，请允许弹窗 Pop-up blocked — please allow pop-ups to print'); return; }
+  win.document.open(); win.document.write(doc); win.document.close(); win.focus();
+  setTimeout(function(){ try { win.print(); } catch(e){} }, 350);
+}
+
+/* ================= product library 产品库 ================= */
+function stockTypeLabel(code){
+  return code === 'custom' ? 'Custom 定制' : (code === 'both' ? 'In Stock / Custom 现货/定制' : 'In Stock 现货');
+}
+function productLibraryHTML(param){
+  var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
+  if (!canFactory(f, 'view')) return noAccessFx('factorySelect');
+  if (!X.plList || X.plList.factory !== f) X.plList = { factory:f, q:'', category:'', showInactive:false };
+  var st = X.plList;
+  var all = X.products.filter(function(p){ return p.factory === f; });
+  var cats = [];
+  all.forEach(function(p){ if (p.category && cats.indexOf(p.category) < 0) cats.push(p.category); });
+  var h = '<div class="view-head"><button type="button" class="btn" id="plBack">← ' + esc(factShort(f)) + '</button>' +
+    '<h1>Product Library 产品库<small>' + esc(factName(f)) + ' · 共 ' + all.length + ' 个产品</small></h1><span class="spacer"></span>' +
+    (factoryPerms().product_manage ? '<button type="button" class="btn primary" id="plAdd">＋ Add Product 新增产品</button>' : '') + '</div>';
+  h += errorBannerHTML();
+  if (!factoryPerms().product_manage) h += '<p class="muted">只有有产品库管理权限的人能新增/编辑产品；其他人可以选产品下单。Only product managers can add or edit products.</p>';
+  h += '<div class="searchbar"><input type="search" id="plQ" placeholder="Search name, model, category 搜名称/型号/类别" value="' + esc(st.q) + '"></div>';
+  h += '<div class="fx-tabs"><button type="button" class="chip' + (!st.category ? ' on' : '') + '" data-pl-cat="">All Categories 全部类别</button>' +
+    cats.map(function(c){ return '<button type="button" class="chip' + (st.category === c ? ' on' : '') + '" data-pl-cat="' + esc(c) + '">' + esc(c) + '</button>'; }).join('') +
+    '<button type="button" class="chip' + (st.showInactive ? ' on' : '') + '" id="plInactive">Show Inactive 显示已停用</button></div>';
+  var q = st.q.trim().toLowerCase();
+  var list = all.filter(function(p){
+    if (!st.showInactive && p.active === false) return false;
+    if (st.category && p.category !== st.category) return false;
+    if (!q) return true;
+    return contains([p.name, p.model, p.category, p.spec, p.material, p.color].join(' '), q);
+  }).sort(function(a, b){ return s(a.name).localeCompare(s(b.name)); });
+  if (!list.length) h += '<div class="empty">没有找到产品。' + (factoryPerms().product_manage ? '点「新增产品」添加。' : '') + '<br>No products found.</div>';
+  list.forEach(function(p){
+    var photos = refsNorm(p.photos);
+    var thumb = '';
+    if (photos.length && isImageRef(photos[0])) {
+      thumb = photos[0].data ? '<img class="fx-thumb" src="' + esc(photos[0].data) + '" alt="">'
+        : (photos[0].url ? '<img class="fx-thumb" src="' + esc(photos[0].url) + '" alt="">'
+        : '<img class="fx-thumb" data-fx-key="' + esc(photos[0].key) + '" alt="">');
+    }
+    h += '<button type="button" class="fx-row" data-pl-prod="' + esc(p.id) + '"><span class="r1">' + thumb +
+      '<span class="no">' + esc(p.name || '—') + '</span>' + (p.model ? '<span class="cust">' + esc(p.model) + '</span>' : '') +
+      (p.active === false ? '<span class="status pending">Inactive 已停用</span>' : '') +
+      '<span class="status producing">' + esc(stockTypeLabel(p.stock_type)) + '</span></span>' +
+      '<span class="r2">' + [p.category, p.spec, p.size, p.material, p.color].filter(Boolean).map(function(x){ return '<span>' + esc(x) + '</span>'; }).join('') +
+      (p.reference_price != null && p.reference_price !== '' ? '<span>参考价 Ref ' + money(p.reference_price, p.currency) + ' / ' + esc(p.unit || 'pcs') + '</span>' : '') +
+      '</span></button>';
+  });
+  return h;
+}
+function bindProductLibrary(param){
+  var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
+  bindRetry();
+  $('plBack').onclick = function(){ go('factoryHome', { factory:f }); };
+  var add = $('plAdd'); if (add) add.onclick = function(){ X.pf = null; go('productForm', { factory:f }); };
+  var inp = $('plQ');
+  inp.oninput = function(){
+    X.plList.q = inp.value;
+    var pos = inp.selectionStart;
+    render();
+    var n = $('plQ'); n.focus(); try { n.setSelectionRange(pos, pos); } catch(e){}
+  };
+  qsa('[data-pl-cat]').forEach(function(b){
+    b.onclick = function(){ X.plList.category = b.getAttribute('data-pl-cat'); render(); };
+  });
+  $('plInactive').onclick = function(){ X.plList.showInactive = !X.plList.showInactive; render(); };
+  qsa('[data-pl-prod]').forEach(function(b){
+    b.onclick = function(){ X.pf = null; go('productForm', { factory:f, productId:b.getAttribute('data-pl-prod') }); };
+  });
+}
+function productFormHTML(param){
+  var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
+  var existing = param && param.productId ? prodById(param.productId) : null;
+  var isEdit = !!existing;
+  var manage = factoryPerms().product_manage;
+  if (!canFactory(f, 'view')) return noAccessFx('factorySelect');
+  if (param && param.productId && !existing) return '<div class="view-head"><button type="button" class="btn" id="pfBack">← Product Library 产品库</button></div><div class="empty">产品不存在或还没加载<br>Product not found</div>';
+  var key = f + ':' + (param.productId || 'new');
+  if (!X.pf || X.pf.key !== key) X.pf = { key:key, factory:f, id:param.productId || '', photos: existing ? refsNorm(existing.photos) : [] };
+  var p = existing || {};
+  var dis = manage ? '' : ' disabled';
+  var h = '<div class="view-head"><button type="button" class="btn" id="pfBack">← Product Library 产品库</button>' +
+    '<h1>' + (isEdit ? (manage ? 'Edit Product 编辑产品' : 'Product 产品') : 'Add Product 新增产品') +
+    '<small>' + esc(factName(f)) + '</small></h1></div>';
+  h += errorBannerHTML();
+  if (!manage) h += '<div class="banner warn">当前账号只能看产品，不能改。You can view this product but not edit it.</div>';
+  h += '<form id="pfForm" class="fx-form"><div class="card"><div class="grid">' +
+    fxField('pfName', 'Product Name 产品名称 *', 'text', p.name, dis) +
+    fxField('pfModel', 'Model 型号', 'text', p.model, dis) +
+    fxField('pfCategory', 'Category 类别', 'text', p.category, dis) +
+    fxField('pfSpec', 'Specification 规格', 'text', p.spec, dis) +
+    fxField('pfSize', 'Size 尺寸', 'text', p.size, dis) +
+    fxField('pfMaterial', 'Material 材质', 'text', p.material, dis) +
+    fxField('pfColor', 'Colour 颜色', 'text', p.color, dis) +
+    fxField('pfSurface', 'Surface Treatment 表面处理', 'text', p.surface_treatment, dis);
+  if (f === 'furniture') {
+    h += fxField('pfLength', 'Length 长', 'text', p.length, dis) +
+      fxField('pfWidth', 'Width 宽', 'text', p.width, dis) +
+      fxField('pfHeight', 'Height 高', 'text', p.height, dis) +
+      fxField('pfBoard', 'Board Material 板材', 'text', p.board_material, dis) +
+      fxField('pfFabric', 'Fabric 面料', 'text', p.fabric, dis) +
+      fxField('pfCustomReq', 'Custom Requirements 定制要求', 'text', p.custom_requirements, dis);
+  }
+  if (f === 'hardware') h += fxField('pfPackaging', 'Packaging 包装', 'text', p.packaging, dis);
+  h += fxField('pfUnit', 'Unit 单位', 'text', p.unit || 'pcs', dis) +
+    fxField('pfRefPrice', 'Reference Price 参考价', 'number', p.reference_price == null ? '' : p.reference_price, 'min="0" step="0.01" inputmode="decimal"' + dis) +
+    fxSelect('pfCurrency', 'Currency 币种', CURRENCIES.map(function(c){ return { value:c.code, label:c.label }; }), normCur(p.currency)) +
+    fxSelect('pfStockType', 'Stock Type 现货/定制', [
+      { value:'in_stock', label:'In Stock 现货' }, { value:'custom', label:'Custom 定制' },
+      { value:'both', label:'Both 现货和定制都可以' }], p.stock_type || 'in_stock') +
+    '</div>';
+  if (f === 'furniture') h += fxCheck('pfInstall', 'Installation Available / Needed 可安装/需要安装', !!p.needs_installation);
+  h += '<div class="field" style="margin-top:10px"><label>Product Photos 产品照片</label>' +
+    (manage ? '<input type="file" id="pfPhotoInput" multiple accept="image/*,.pdf">' : '') +
+    '<div id="pfPhotoList">' + fileListHTML(X.pf.photos, manage ? 'data-pf-photo-remove' : '') + '</div></div>';
+  h += fxTextarea('pfRemark', 'Remark 备注', p.remark || '', dis);
+  if (manage) {
+    h += fxCheck('pfActive', 'Active 启用（取消勾选 = 停用）', p.active !== false);
+    h += '<button type="submit" class="btn primary block" id="pfSubmit" style="min-height:52px;font-size:17px;margin-top:12px">' +
+      (isEdit ? 'Save Product 保存产品' : 'Add Product 新增产品') + '</button>';
+    if (isEdit) {
+      h += '<div class="fx-actions" style="margin-top:12px">' +
+        (p.active === false
+          ? '<button type="button" class="btn" id="pfReactivate">Reactivate 重新启用</button>'
+          : '<button type="button" class="btn danger" id="pfDeactivate">Deactivate 停用这个产品</button>') + '</div>';
+    }
+  }
+  h += '</div></form>';
+  return h;
+}
+function bindProductForm(param){
+  var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
+  var existing = param && param.productId ? prodById(param.productId) : null;
+  bindRetry();
+  $('pfBack').onclick = function(){ go('productLibrary', { factory:f }); };
+  function bindPhotos(){
+    var list = $('pfPhotoList'); if (!list) return;
+    list.innerHTML = fileListHTML(X.pf.photos, factoryPerms().product_manage ? 'data-pf-photo-remove' : '');
+    hydrateImages(list); bindFileOpen(list, X.pf.photos);
+    qsa('[data-pf-photo-remove]', list).forEach(function(b){
+      b.onclick = function(){ X.pf.photos.splice(num(b.getAttribute('data-pf-photo-remove')), 1); bindPhotos(); };
+    });
+  }
+  bindPhotos();
+  var inp = $('pfPhotoInput');
+  if (inp) inp.onchange = function(){
+    uploadMany(inp.files, 'factory').then(function(refs){ X.pf.photos = X.pf.photos.concat(refs); bindPhotos(); inp.value = ''; });
+  };
+  function collectProduct(){
+    var product = existing ? clone(existing) : {};
+    product.factory = f;
+    product.name = val('pfName'); product.model = val('pfModel'); product.category = val('pfCategory');
+    product.spec = val('pfSpec'); product.size = val('pfSize'); product.material = val('pfMaterial');
+    product.color = val('pfColor'); product.surface_treatment = val('pfSurface');
+    if (f === 'furniture') {
+      product.length = val('pfLength'); product.width = val('pfWidth'); product.height = val('pfHeight');
+      product.board_material = val('pfBoard'); product.fabric = val('pfFabric');
+      product.custom_requirements = val('pfCustomReq');
+      product.needs_installation = checked('pfInstall');
+    }
+    if (f === 'hardware') product.packaging = val('pfPackaging');
+    product.unit = val('pfUnit') || 'pcs';
+    product.reference_price = val('pfRefPrice') === '' ? null : num(val('pfRefPrice'));
+    product.currency = val('pfCurrency');
+    product.stock_type = val('pfStockType');
+    product.photos = refsNorm(X.pf.photos);
+    product.remark = val('pfRemark');
+    product.active = checked('pfActive');
+    return product;
+  }
+  function saveProduct(product, doneMsg){
+    var path = existing ? '/api/factory/products/' + encodeURIComponent(existing.id) : '/api/factory/products';
+    return apiJSON(path, existing ? 'PATCH' : 'POST', { product:product }).then(function(res){
+      if (!res.ok) { toast(errText(res, '产品保存失败 Product save failed')); return false; }
+      toast(doneMsg || '产品已保存 Product saved');
+      X.pf = null;
+      return loadBootstrap(true).then(function(){ go('productLibrary', { factory:f }); return true; });
+    }).catch(function(){ toast('产品保存失败，请检查网络 Product save failed'); return false; });
+  }
+  var form = $('pfForm');
+  if (form) form.onsubmit = function(e){
+    e.preventDefault();
+    if (!factoryPerms().product_manage) return;
+    if (!val('pfName')) { toast('产品名称必填 Product name required'); return; }
+    var btn = $('pfSubmit'); if (btn) btn.disabled = true;
+    saveProduct(collectProduct()).then(function(){ if (btn) btn.disabled = false; });
+  };
+  var de = $('pfDeactivate');
+  if (de) de.onclick = function(){
+    showConfirm('Deactivate Product 停用产品', '停用后下单选产品时不再出现，已有订单不受影响。<br><span class="en">Inactive products no longer appear when ordering. Existing orders are not affected.</span>',
+      '停用 Deactivate', function(){
+        var product = collectProduct(); product.active = false;
+        saveProduct(product, '产品已停用 Product deactivated');
+      });
+  };
+  var re = $('pfReactivate');
+  if (re) re.onclick = function(){
+    var product = collectProduct(); product.active = true;
+    saveProduct(product, '产品已重新启用 Product reactivated');
+  };
+}
+
+/* ================= CRM 客户管理 ================= */
+function bizBadgesHTML(c){
+  var list = custInterests(c).filter(function(f){ return FACT[f]; });
+  if (!list.length) return '<span class="muted">未分类 No category</span>';
+  return list.map(function(f){ return '<span class="status producing">' + esc(factShort(f)) + '</span>'; }).join(' ');
+}
+function filteredCustomers(){
+  var flt = X.crmFilters;
+  var q = flt.q.trim().toLowerCase();
+  var list = X.customers.filter(function(c){
+    if (flt.factory && custInterests(c).indexOf(flt.factory) < 0) return false;
+    if (flt.area && custArea(c) !== flt.area) return false;
+    if (flt.type && c.type !== flt.type) return false;
+    if (flt.status && (c.status || 'active') !== flt.status) return false;
+    if (!q) return true;
+    return contains([custName(c), custCompany(c), custContact(c), custPhone(c), custWhatsapp(c), custArea(c)].join(' '), q);
+  });
+  if (flt.sortNps) {
+    list.sort(function(a, b){
+      var na = personalNPS(a), nb = personalNPS(b);
+      if (!na && !nb) return 0;
+      if (!na) return 1;
+      if (!nb) return -1;
+      return na.nps - nb.nps;
+    });
+  } else {
+    list.sort(function(a, b){ return dateMs(b.updated_at || b.created_at) - dateMs(a.updated_at || a.created_at); });
+  }
+  return list;
+}
+function crmHTML(){
+  var cp = crmPerms();
+  if (!cp.view) return noAccessFx('factorySelect');
+  var flt = X.crmFilters;
+  var followups = followupList();
+  var low = lowSurveyList();
+  var stats = X.stats || {};
+  var pendingCount = typeof stats.pending_followups === 'number' ? stats.pending_followups : followups.length;
+  var lowCount = typeof stats.low_open === 'number' ? stats.low_open : low.length;
+  var h = headHTML('factorySelect', '选择工厂 Factories', 'Customer Management 客户管理',
+    'CUSTOMERS, FOLLOW-UPS & SATISFACTION 客户、回访与满意度',
+    (cp.create ? '<button type="button" class="btn primary" id="crmAdd">＋ Add Customer 添加客户</button>' : '') +
+    (cp.export ? '<button type="button" class="btn" id="crmExport">Marketing Export 宣传导出</button>' : ''));
+  h += errorBannerHTML();
+  /* 统计卡 */
+  h += '<div class="fx-stats">' +
+    '<div class="fx-stat"><div class="n">' + X.customers.length + '</div><div class="t">Total Customers 客户总数</div>' +
+    '<div class="d">制衣/五金/家具/外贸 Garment · Hardware · Furniture · Foreign Trade</div></div>' +
+    '<button type="button" class="fx-stat' + (pendingCount ? ' warn' : '') + '" id="crmStatFollow"><div class="n">' + pendingCount + '</div>' +
+    '<div class="t">Pending Follow-ups 待回访</div><div class="d">已交货还没回访，点开打电话回访 Tap to open</div></button>' +
+    '<button type="button" class="fx-stat' + (lowCount ? ' warn' : '') + '" id="crmStatLow"><div class="n">' + lowCount + '</div>' +
+    '<div class="t">Low Scores Open 低分待处理</div><div class="d">NPS 0–6 还没处理完，点开处理 Tap to handle</div></button>' +
+    '<div class="fx-stat"><div class="t" style="margin-top:0">Overall NPS 整体满意度</div>' +
+    BIZ_KEYS.map(function(f){
+      var r = factoryNPS(f);
+      return '<div class="d" style="font-size:14px;color:var(--ink)"><b>' + esc(factShort(f)) + '</b>：' +
+        (r ? '<span class="fx-gold">NPS ' + r.nps + '</span>' + (r.count ? '（' + r.count + ' 次）' : '') : '暂无 No data') + '</div>';
+    }).join('') + '</div></div>';
+  /* 搜索 + 筛选（分类按包含匹配：客户可多选分类） */
+  var areas = [];
+  X.customers.forEach(function(c){ var a = custArea(c); if (a && areas.indexOf(a) < 0) areas.push(a); });
+  areas.sort();
+  h += '<div class="searchbar"><input type="search" id="crmQ" placeholder="Search name, phone, company 搜名字/电话/公司" value="' + esc(flt.q) + '"></div>';
+  h += '<div class="grid fx-form" style="margin-bottom:12px">' +
+    fxSelect('crmFltFactory', 'Business Category 业务分类（包含即显示）',
+      [{ value:'', label:'All Categories 全部分类' }].concat(BIZ_KEYS.map(function(f){ return { value:f, label:factName(f) }; })), flt.factory) +
+    fxSelect('crmFltArea', 'Area 区域',
+      [{ value:'', label:'All Areas 全部区域' }].concat(areas.map(function(a){ return { value:a, label:a }; })), flt.area) +
+    fxSelect('crmFltType', 'Customer Type 客户类型',
+      [{ value:'', label:'All Types 全部类型' }].concat(CUST_TYPES.map(function(t){ return { value:t.code, label:t.en + ' ' + t.zh }; })), flt.type) +
+    fxSelect('crmFltStatus', 'Status 状态',
+      [{ value:'', label:'All Statuses 全部状态' }].concat(CUST_STATUSES.map(function(t){ return { value:t.code, label:t.en + ' ' + t.zh }; })), flt.status) +
+    '</div>';
+  h += '<div class="fx-actions" style="margin-bottom:14px">' +
+    '<button type="button" class="chip' + (flt.sortNps ? ' on' : '') + '" id="crmSortNps">Sort by NPS Low→High 按个人 NPS 低到高</button>' +
+    '<span class="muted" id="crmCount"></span></div>';
+  /* 低分待处理 */
+  if (low.length) {
+    h += '<div class="card" id="crmLowBox"><h2>Low Scores to Handle 低分待处理 <small>NPS 0–6，填处理结果后关闭</small></h2>';
+    low.forEach(function(sv){
+      var c = sv.customer_id ? custById(sv.customer_id) : null;
+      var open = X.lowOpenId === sv.id;
+      h += '<div class="fx-row overdue"><span class="r1"><span class="no">NPS ' + num(sv.nps) + '</span>' +
+        '<span class="cust">' + esc(c ? custName(c) : (sv.customer_name || '—')) + '</span>' +
+        '<span class="status pending">' + esc(factShort(surveyFactory(sv) || 'garment')) + '</span>' +
+        '<span class="muted">' + esc(sv.order_no || '') + ' · ' + esc(fmtDate(sv.created_at)) + '</span></span>' +
+        '<span class="r2"><span>' + esc(sv.reason || '（没写原因 No reason given）') + '</span>' +
+        (arr(sv.tags).length ? '<span>' + esc(arr(sv.tags).join('、')) + '</span>' : '') + '</span>' +
+        '<span class="fx-actions" style="margin-top:8px">' +
+        (c ? '<button type="button" class="btn small" data-crm-low-cust="' + esc(c.id) + '">Customer Page 客户页</button>' : '') +
+        '<button type="button" class="btn small primary" data-crm-low-toggle="' + esc(sv.id) + '">' + (open ? '收起 Close' : 'Handle 处理') + '</button></span>';
+      if (open) {
+        h += '<div style="margin-top:10px"><div class="field"><label>Handling Result 处理结果（打了电话怎么说、怎么补救）</label>' +
+          '<textarea id="crmLowResult" rows="3" placeholder="例：已电话道歉，免费返修，周五送回。Called, apologised, free repair, return Friday.">' +
+          esc(sv.handling_result || '') + '</textarea></div>' +
+          '<button type="button" class="btn primary" data-crm-low-close="' + esc(sv.id) + '" style="margin-top:10px">Save & Close 保存并关闭</button></div>';
+      }
+      h += '</div>';
+    });
+    h += '</div>';
+  }
+  var list = filteredCustomers();
+  h += '<div id="crmList">';
+  if (!list.length) h += '<div class="empty">没有符合条件的客户。<br>No customers match. ' +
+    (cp.create ? '点右上「添加客户」线下快速录入。' : '') + '</div>';
+  list.forEach(function(c){
+    var counts = custOrderCounts(c);
+    var nps = personalNPS(c);
+    var nextFu = pick(c, ['next_followup_date','next_follow_up','followup_date'], '');
+    h += '<button type="button" class="fx-row" data-crm-cust="' + esc(c.id) + '"><span class="r1">' +
+      '<span class="no">' + esc(custName(c)) + '</span>' +
+      (custCompany(c) ? '<span class="cust">' + esc(custCompany(c)) + '</span>' : '') +
+      bizBadgesHTML(c) +
+      ((c.status && c.status !== 'active') ? '<span class="status pending">' + esc(custStatusLabel(c.status)) + '</span>' : '') +
+      (c.do_not_contact ? '<span class="status" style="background:#c0392b;color:#fff">Do Not Contact 不要联系</span>' : '') +
+      '</span><span class="r2">' +
+      '<span>' + esc(custPhone(c) || custWhatsapp(c) || '—') + '</span>' +
+      (custArea(c) ? '<span>' + esc(custArea(c)) + '</span>' : '') +
+      '<span>' + esc(custTypeLabel(c.type)) + '</span>' +
+      '<span>' + esc(npsText(nps)) + '</span>' +
+      '<span>订单 Orders ' + counts.total + '</span>' +
+      (nextFu ? '<span>下次跟进 Follow-up ' + esc(fmtDate(nextFu)) + '</span>' : '') +
+      '</span></button>';
+  });
+  h += '</div>';
+  return h;
+}
+function bindCrm(){
+  bindRetry();
+  var cp = crmPerms();
+  var add = $('crmAdd'); if (add) add.onclick = function(){ X.cf = null; go('crmForm', {}); };
+  var count = $('crmCount');
+  if (count) count.textContent = '共 ' + filteredCustomers().length + ' 个客户 customers';
+  var inp = $('crmQ');
+  inp.oninput = function(){
+    X.crmFilters.q = inp.value;
+    var pos = inp.selectionStart;
+    render();
+    var n = $('crmQ'); n.focus(); try { n.setSelectionRange(pos, pos); } catch(e){}
+  };
+  [['crmFltFactory','factory'],['crmFltArea','area'],['crmFltType','type'],['crmFltStatus','status']].forEach(function(pair){
+    var el = $(pair[0]);
+    if (el) el.onchange = function(){ X.crmFilters[pair[1]] = el.value; render(); };
+  });
+  $('crmSortNps').onclick = function(){ X.crmFilters.sortNps = !X.crmFilters.sortNps; render(); };
+  var sf = $('crmStatFollow'); if (sf) sf.onclick = function(){ go('crmFollowups'); };
+  var sl = $('crmStatLow');
+  if (sl) sl.onclick = function(){
+    var box = $('crmLowBox');
+    if (box) box.scrollIntoView({ behavior:'smooth', block:'start' });
+    else toast('现在没有低分待处理 No low scores open');
+  };
+  var ex = $('crmExport');
+  if (ex) ex.onclick = function(){
+    var flt = X.crmFilters;
+    ex.disabled = true;
+    apiJSON('/api/crm/export', 'POST', { filters:{
+      q: flt.q, factory: flt.factory, interested_factory: flt.factory,
+      area: flt.area, type: flt.type, status: flt.status, sort_nps: flt.sortNps,
+      marketing_only: true
+    } }).then(function(res){
+      ex.disabled = false;
+      if (!res.ok) { toast(errText(res, '宣传导出失败 Export failed')); return; }
+      var rows = arr(res.j && res.j.rows);
+      if (!rows.length) { toast('没有符合筛选的客户可导出 No customers to export'); return; }
+      downloadCSV('zptb-marketing-customers-' + todayStr() + '.csv', rows.map(function(r){
+        var row = {};
+        for (var k in r) row[k] = Array.isArray(r[k]) ? r[k].join(';') : r[k];
+        if (row.marketing_consent == null && row.consent_marketing == null && row.agree_marketing == null) {
+          var c = r.id ? custById(r.id) : null;
+          row.marketing_consent = c ? !!(c.marketing_consent || c.consent_marketing) : '';
+          row.do_not_contact = c ? !!c.do_not_contact : (row.do_not_contact || '');
+        }
+        return row;
+      }));
+      toast('宣传名单已导出 Marketing list exported（' + rows.length + ' 人）');
+    }).catch(function(){ ex.disabled = false; toast('宣传导出失败，请检查网络 Export failed'); });
+  };
+  qsa('[data-crm-cust]').forEach(function(b){
+    b.onclick = function(){ go('crmCustomer', { id:b.getAttribute('data-crm-cust'), tab:'all' }); };
+  });
+  qsa('[data-crm-low-cust]').forEach(function(b){
+    b.onclick = function(){ go('crmCustomer', { id:b.getAttribute('data-crm-low-cust'), tab:'all' }); };
+  });
+  qsa('[data-crm-low-toggle]').forEach(function(b){
+    b.onclick = function(){
+      var id = b.getAttribute('data-crm-low-toggle');
+      X.lowOpenId = X.lowOpenId === id ? '' : id;
+      render();
+    };
+  });
+  qsa('[data-crm-low-close]').forEach(function(b){
+    b.onclick = function(){
+      var id = b.getAttribute('data-crm-low-close');
+      var result = val('crmLowResult');
+      if (!result) { toast('请先填处理结果 Please write the handling result'); return; }
+      b.disabled = true;
+      apiJSON('/api/crm/surveys/' + encodeURIComponent(id), 'PATCH', { survey:{
+        id:id, handling_result:result, handling_status:'closed', low_status:'closed',
+        closed:true, handled_by:myName(), handled_at:Date.now()
+      } }).then(function(res){
+        if (res.status === 202 || (res.j && res.j.approval_required)) toast('已提交审批 Submitted for approval');
+        else if (!res.ok) { toast(errText(res, '保存失败 Save failed')); b.disabled = false; return; }
+        else toast('低分已处理并关闭 Low score handled & closed');
+        X.lowOpenId = '';
+        loadBootstrap(true).then(function(){ render(); });
+      }).catch(function(){ b.disabled = false; toast('保存失败，请检查网络 Save failed'); });
+    };
+  });
+}
+
+/* 客户表单：线下快速录入全部字段，业务分类多选 */
+function crmFormHTML(param){
+  var cp = crmPerms();
+  var existing = param && param.id ? custById(param.id) : null;
+  var isEdit = !!existing;
+  if (isEdit ? !cp.edit : !cp.create) return noAccessFx('crm');
+  if (param && param.id && !existing) return '<div class="view-head">' + backBtn('crm', '返回客户管理 Customers') + '</div><div class="empty">客户不存在或还没加载<br>Customer not found</div>';
+  var key = param && param.id ? param.id : 'new';
+  if (!X.cf || X.cf.key !== key) {
+    X.cf = { key:key, id:param && param.id || '',
+      photos: existing ? refsNorm(existing.card_photos || existing.photos || existing.name_card_photos) : [] };
+  }
+  var c = existing || {};
+  var interests = custInterests(c);
+  var h = '<div class="view-head"><button type="button" class="btn" id="cfBack">← ' +
+    (isEdit ? '返回客户页 Customer' : '返回客户管理 Customers') + '</button><h1>' +
+    (isEdit ? 'Edit Customer 编辑客户' : 'Add Customer 添加客户') +
+    '<small>线下快速录入 QUICK ENTRY — 名称和电话必填，其余可后补</small></h1></div>';
+  h += errorBannerHTML();
+  h += '<form id="cfForm" class="fx-form"><div class="card"><h2>Basic Details 基本资料</h2><div class="grid">' +
+    fxField('cfName', 'Customer Name 客户名称 *', 'text', custName(c) === '—' ? '' : custName(c), 'placeholder="例：John Banda / ABC Ltd"') +
+    fxField('cfCompany', 'Company / Shop Name 公司/门店名', 'text', custCompany(c)) +
+    fxField('cfContact', 'Contact Person 联系人', 'text', custContact(c)) +
+    fxField('cfPhone', 'Phone 电话 *', 'tel', custPhone(c), 'placeholder="例：0971 000000"') +
+    fxField('cfWhatsapp', 'WhatsApp', 'tel', c.whatsapp || '', 'placeholder="同电话可留空 Same as phone if blank"') +
+    fxField('cfEmail', 'Email 邮箱', 'email', c.email || '') +
+    fxField('cfArea', 'Area 区域', 'text', custArea(c), 'placeholder="例：Lusaka / Chongwe / Kitwe / Ndola"') +
+    fxField('cfAddress', 'Address 地址', 'text', c.address || '') +
+    fxSelect('cfType', 'Customer Type 客户类型', CUST_TYPES.map(function(t){ return { value:t.code, label:t.en + ' ' + t.zh }; }), c.type || 'individual') +
+    fxSelect('cfStatus', 'Status 状态', CUST_STATUSES.map(function(t){ return { value:t.code, label:t.en + ' ' + t.zh }; }), c.status || 'active') +
+    fxField('cfSource', 'Source 来源', 'text', c.source || '', 'placeholder="例：门店 Walk-in / 展会 Expo / 老客户介绍 Referral"') +
+    fxField('cfAssigned', 'Responsible Clerk 负责文员', 'text', pick(c, ['assigned_to','responsible_clerk','owner'], myName())) +
+    fxField('cfNextFollow', 'Next Follow-up Date 下次跟进日期', 'date', fmtDate(pick(c, ['next_followup_date','next_follow_up'], '')) === '—' ? '' : fmtDate(pick(c, ['next_followup_date','next_follow_up'], ''))) +
+    '</div>';
+  h += '<div class="field" style="margin-top:12px"><label>Interested Business Categories 感兴趣的业务分类（可多选）</label><div class="fx-actions">' +
+    BIZ_KEYS.map(function(f){
+      return '<label class="fx-check" style="border:1px solid var(--line);border-radius:999px;padding:6px 14px">' +
+        '<input type="checkbox" data-cf-biz="' + f + '"' + (interests.indexOf(f) >= 0 ? ' checked' : '') + '>' +
+        '<span>' + esc(factName(f)) + '</span></label>';
+    }).join('') + '</div></div>';
+  h += '<div class="field" style="margin-top:8px"><label>Shop / Name Card Photos 门店/名片照片</label>' +
+    '<input type="file" id="cfPhotoInput" multiple accept="image/*,.pdf">' +
+    '<div id="cfPhotoList">' + fileListHTML(X.cf.photos, 'data-cf-photo-remove') + '</div></div>';
+  h += fxTextarea('cfNotes', 'Notes 备注', c.notes || c.remark || '');
+  h += fxCheck('cfMarketing', 'Agreed to Marketing Messages 同意接收宣传消息', !!(c.marketing_consent || c.consent_marketing || c.agree_marketing));
+  h += fxCheck('cfDoNotContact', 'Do Not Contact 不要联系（宣传名单自动排除）', !!c.do_not_contact);
+  h += '<button type="submit" class="btn primary block" id="cfSubmit" style="min-height:52px;font-size:17px;margin-top:12px">' +
+    (isEdit ? 'Save Customer 保存客户' : 'Add Customer 添加客户') + '</button>';
+  h += '</div></form>';
+  return h;
+}
+function bindCrmForm(param){
+  var existing = param && param.id ? custById(param.id) : null;
+  bindRetry();
+  $('cfBack').onclick = function(){
+    if (existing) go('crmCustomer', { id:existing.id, tab:'all' });
+    else go('crm');
+  };
+  function bindPhotos(){
+    var list = $('cfPhotoList'); if (!list) return;
+    list.innerHTML = fileListHTML(X.cf.photos, 'data-cf-photo-remove');
+    hydrateImages(list); bindFileOpen(list, X.cf.photos);
+    qsa('[data-cf-photo-remove]', list).forEach(function(b){
+      b.onclick = function(){ X.cf.photos.splice(num(b.getAttribute('data-cf-photo-remove')), 1); bindPhotos(); };
+    });
+  }
+  bindPhotos();
+  var inp = $('cfPhotoInput');
+  if (inp) inp.onchange = function(){
+    uploadMany(inp.files, 'crm').then(function(refs){ X.cf.photos = X.cf.photos.concat(refs); bindPhotos(); inp.value = ''; });
+  };
+  $('cfForm').onsubmit = function(e){
+    e.preventDefault();
+    var name = val('cfName'), phone = val('cfPhone');
+    if (!name || !phone) { toast('客户名称和电话必填 Name and phone are required'); return; }
+    var interests = qsa('[data-cf-biz]').filter(function(x){ return x.checked; })
+      .map(function(x){ return x.getAttribute('data-cf-biz'); });
+    var data = existing ? clone(existing) : {};
+    data.name = name; data.company = val('cfCompany'); data.contact_name = val('cfContact');
+    data.phone = phone; data.whatsapp = val('cfWhatsapp') || phone; data.email = val('cfEmail');
+    data.area = val('cfArea'); data.address = val('cfAddress');
+    data.type = val('cfType'); data.status = val('cfStatus');
+    data.source = val('cfSource'); data.assigned_to = val('cfAssigned') || myName();
+    data.next_followup_date = val('cfNextFollow');
+    data.interested_factories = interests;
+    data.card_photos = refsNorm(X.cf.photos);
+    data.notes = val('cfNotes');
+    data.marketing_consent = checked('cfMarketing');
+    data.do_not_contact = checked('cfDoNotContact');
+    if (data.do_not_contact) data.status = 'do_not_contact';
+    var btn = $('cfSubmit'); if (btn) btn.disabled = true;
+    saveCustomerFlow(data, existing ? existing.id : null,
+      function(c){ X.cf = null; go('crmCustomer', { id:c.id, tab:'all' }); },
+      function(c){ X.cf = null; go('crmCustomer', { id:c.id, tab:'all' }); })
+      .then(function(){ if (btn) btn.disabled = false; });
+  };
+}
+
+/* 客户页：资料卡（含全部所属分类）+ 订单页签 全部/制衣/五金/家具/外贸 */
+function crmCustomerHTML(param){
+  var cp = crmPerms();
+  if (!cp.view) return noAccessFx('factorySelect');
+  var c = param && param.id ? custById(param.id) : null;
+  if (!c) return '<div class="view-head">' + backBtn('crm', '返回客户管理 Customers') + '</div><div class="empty">客户不存在或还没加载<br>Customer not found</div>';
+  var tab = param.tab && ['all','garment','hardware','furniture','foreign_trade'].indexOf(param.tab) >= 0 ? param.tab : 'all';
+  fetchSuitOrders();
+  var nps = personalNPS(c);
+  var counts = custOrderCounts(c);
+  var phone = custPhone(c), wa = custWhatsapp(c);
+  var waDigits = digits(wa);
+  if (waDigits.length === 10 && waDigits.charAt(0) === '0') waDigits = '260' + waDigits.slice(1);
+  var h = '<div class="view-head"><button type="button" class="btn" id="ccBack">← Customers 客户管理</button>' +
+    '<h1>' + esc(custName(c)) + '<small>CUSTOMER 客户页</small></h1><span class="spacer"></span>' +
+    (cp.edit ? '<button type="button" class="btn" id="ccEdit">✎ Edit 编辑</button>' : '') + '</div>';
+  h += errorBannerHTML();
+  h += '<div class="card"><div class="fx-kv">' +
+    kvHTML('Company / Shop 公司/门店', esc(custCompany(c) || '—')) +
+    kvHTML('Contact 联系人', esc(custContact(c) || '—')) +
+    kvHTML('Phone 电话', phone ? '<a href="tel:' + esc(phone) + '">' + esc(phone) + '</a>' : '—') +
+    kvHTML('WhatsApp', wa ? '<a href="https://wa.me/' + esc(waDigits) + '" target="_blank" rel="noopener">' + esc(wa) + ' 打开聊天 Chat</a>' : '—') +
+    kvHTML('Area 区域', esc(custArea(c) || '—')) +
+    kvHTML('Address 地址', esc(c.address || '—')) +
+    kvHTML('Type 类型', esc(custTypeLabel(c.type))) +
+    kvHTML('Status 状态', esc(custStatusLabel(c.status)) + (c.do_not_contact ? ' <span class="fx-red">Do Not Contact 不要联系</span>' : '')) +
+    kvHTML('Business Categories 所属分类', bizBadgesHTML(c)) +
+    kvHTML('Personal NPS 个人满意度', nps ? '<span class="fx-amt">NPS ' + nps.nps + '</span> · ' + nps.count + ' 次回访 · 平均 Avg ' + nps.avg : '暂无回访 No survey yet') +
+    kvHTML('Orders 订单', counts.total + '（制衣 ' + counts.garment + ' · 五金 ' + counts.hardware + ' · 家具 ' + counts.furniture + ' · 外贸 ' + counts.foreign_trade + '）') +
+    kvHTML('Next Follow-up 下次跟进', esc(fmtDate(pick(c, ['next_followup_date','next_follow_up'], '')))) +
+    kvHTML('Marketing 宣传同意', (c.marketing_consent || c.consent_marketing) ? 'Agreed 已同意' : 'Not agreed 未同意') +
+    kvHTML('Responsible Clerk 负责文员', esc(pick(c, ['assigned_to','responsible_clerk','owner'], '—'))) +
+    '</div>';
+  var cardPhotos = refsNorm(c.card_photos || c.photos || c.name_card_photos);
+  if (cardPhotos.length) h += '<hr class="divider"><b>Shop / Name Card 门店/名片照片</b><div id="ccCardPhotos">' + fileListHTML(cardPhotos) + '</div>';
+  if (c.notes || c.remark) h += '<p style="margin-top:10px"><b>Notes 备注：</b>' + esc(c.notes || c.remark) + '</p>';
+  h += '</div>';
+  /* 页签 */
+  var tabs = [{ code:'all', en:'All', zh:'全部' }].concat(BIZ_KEYS.map(function(f){
+    return { code:f, en:FACT[f].shortEn, zh:FACT[f].shortZh };
+  }));
+  h += '<div class="fx-tabs">' + tabs.map(function(t){
+    return '<button type="button" class="chip' + (tab === t.code ? ' on' : '') + '" data-cc-tab="' + t.code + '">' +
+      t.en + ' ' + t.zh + (t.code !== 'all' ? '（' + counts[t.code] + '）' : '（' + counts.total + '）') + '</button>';
+  }).join('') + '</div>';
+  /* 合并订单：大货 + 五金/家具/外贸 + 西装（归制衣） */
+  var entries = [];
+  S.orders.forEach(function(o){
+    if (!matchCustomerOrder(c, o)) return;
+    entries.push({ kind:'bulk', factory:'garment', order:o, orderId:o.id, orderNo:o.order_no || '',
+      status:o.status || 'pending', delivery:o.delivery_date, created:o.created_at,
+      total:orderTotal(o), currency:o.currency, summary:(o.items || []).map(function(it){ return it.style || it.style_no || ''; }).filter(Boolean).slice(0, 3).join('、') });
+  });
+  X.orders.forEach(function(o){
+    if (!matchCustomerOrder(c, o)) return;
+    entries.push({ kind:'factory', factory:fordFactory(o), order:o, orderId:o.id, orderNo:o.order_no || '',
+      status:o.status || 'pending', delivery:o.delivery_date, created:o.created_at,
+      total:fordTotal(o), currency:o.currency,
+      summary:fordItems(o).map(function(it){ return it.name || ''; }).filter(Boolean).slice(0, 3).join('、') });
+  });
+  arr(X.suitOrders).forEach(function(o){
+    if (!matchCustomerOrder(c, o)) return;
+    entries.push({ kind:'suit', factory:'garment', order:o, orderId:o.id, orderNo:o.order_no || o.no || '',
+      status:o.status || 'pending', delivery:o.delivery_date, created:o.created_at,
+      total:num(pick(o, ['total','amount','price'], 0)), currency:o.currency || 'K',
+      summary:pick(o, ['garments','items_text'], 'Suit 西装') });
+  });
+  var shown = entries.filter(function(e){ return tab === 'all' || e.factory === tab; })
+    .sort(function(a, b){
+      var da = isDoneStatus(a.status) ? 1 : 0, db = isDoneStatus(b.status) ? 1 : 0;
+      if (da !== db) return da - db;
+      if (!da) return dateMs(a.delivery) - dateMs(b.delivery);
+      return dateMs(b.created) - dateMs(a.created);
+    });
+  if (tab === 'foreign_trade' && !shown.length) {
+    h += '<div class="empty">暂无外贸订单。<br>No foreign trade orders yet. 外贸目前只做客户分类，下单仍在制衣/五金/家具三厂。Foreign trade is a customer category for now; ordering stays with the three factories.</div>';
+  } else if (!shown.length) {
+    h += '<div class="empty">这个分类下还没有订单。<br>No orders in this category yet.</div>';
+  }
+  shown.forEach(function(e, idx){
+    var source = e.kind === 'bulk' ? 'bulk' : 'factory';
+    var sv = e.kind === 'suit' ? null : surveyForOrder(e.orderId, source, e.factory);
+    h += '<div class="fx-row"><span class="r1"><span class="no">' + esc(e.orderNo || '—') + '</span>' +
+      '<span class="status producing">' + esc(factShort(e.factory)) + (e.kind === 'suit' ? ' · Suit 西装' : '') + '</span>' +
+      (e.kind === 'bulk' || e.kind === 'suit'
+        ? '<span class="status ' + esc(e.status) + '">' + esc(statusObj(e.status).en + ' ' + statusObj(e.status).zh) + '</span>'
+        : fStatusHTML(e.status)) +
+      (e.kind !== 'suit' ? surveyBadgeHTML(e.orderId, source, e.factory, e.status) : '') + '</span>' +
+      '<span class="r2">' + (e.summary ? '<span>' + esc(e.summary) + '</span>' : '') +
+      (cp.amount_view && e.total ? '<span>' + money(e.total, e.currency) + '</span>' : '') +
+      '<span>交货 Delivery ' + esc(fmtDate(e.delivery)) + '</span>' +
+      (sv && isContactedSurvey(sv) ? '<span>NPS ' + num(sv.nps) + (sv.reason ? ' · ' + esc(sv.reason) : '') + '</span>' : '') +
+      '</span><span class="fx-actions" style="margin-top:8px">';
+    if (e.kind === 'bulk') h += '<button type="button" class="btn small" data-cc-bulk="' + esc(e.orderId) + '">Open Order 打开订单</button>';
+    else if (e.kind === 'factory' && (e.factory === 'hardware' || e.factory === 'furniture')) {
+      h += '<button type="button" class="btn small" data-cc-ford="' + esc(e.orderId) + '" data-cc-ffact="' + e.factory + '">Open Order 打开订单</button>';
+    } else if (e.kind === 'suit') {
+      h += '<button type="button" class="btn small" data-cc-suit="1">Open in Suit Entrance 在西装入口查看</button>';
+    }
+    if (e.kind !== 'suit' && e.status === 'delivered' && !(sv && isContactedSurvey(sv)) && cp.survey) {
+      h += '<button type="button" class="btn small primary" data-cc-survey="' + idx + '">Start Follow-up 开始回访</button>';
+    }
+    h += '</span></div>';
+  });
+  X.ccShown = shown;
+  if (tab === 'garment' || tab === 'all') {
+    h += '<p class="muted">西装订单在西装入口查看和处理，这里只列出来方便看全貌。Suit orders are handled in the Suit entrance; listed here for a full picture.' +
+      (X.suitError ? '（这次西装订单没拉到，刷新后再看。Suit orders could not be loaded this time.)' : '') + '</p>';
+  }
+  return h;
+}
+function bindCrmCustomer(param){
+  bindRetry();
+  $('ccBack').onclick = function(){ go('crm'); };
+  var edit = $('ccEdit');
+  if (edit) edit.onclick = function(){ X.cf = null; go('crmForm', { id:param.id }); };
+  var photos = $('ccCardPhotos');
+  var c = custById(param.id);
+  if (photos && c) bindFileOpen(photos, c.card_photos || c.photos || c.name_card_photos);
+  qsa('[data-cc-tab]').forEach(function(b){
+    b.onclick = function(){ go('crmCustomer', { id:param.id, tab:b.getAttribute('data-cc-tab') }); };
+  });
+  qsa('[data-cc-bulk]').forEach(function(b){
+    b.onclick = function(){ go('detail', b.getAttribute('data-cc-bulk')); };
+  });
+  qsa('[data-cc-ford]').forEach(function(b){
+    b.onclick = function(){ go('factoryOrderDetail', { factory:b.getAttribute('data-cc-ffact'), orderId:b.getAttribute('data-cc-ford') }); };
+  });
+  qsa('[data-cc-suit]').forEach(function(b){
+    b.onclick = function(){ location.href = 'https://zptb-suit.1316668677.workers.dev/'; };
+  });
+  qsa('[data-cc-survey]').forEach(function(b){
+    b.onclick = function(){
+      var e = arr(X.ccShown)[num(b.getAttribute('data-cc-survey'))];
+      if (!e) return;
+      go('surveyForm', { customerId:param.id, orderId:e.orderId,
+        orderSource:e.kind === 'bulk' ? 'bulk' : 'factory', factory:e.factory,
+        orderNo:e.orderNo, customerName:c ? custName(c) : '',
+        backView:'crmCustomer', backParam:{ id:param.id, tab:param.tab || 'all' } });
+    };
+  });
+}
+
+/* ================= satisfaction survey 满意度回访 ================= */
+function qualityQuestion(f){
+  if (f === 'garment') return ['How was the garment quality and fit?', '衣服质量和合身程度怎么样？'];
+  if (f === 'hardware') return ['How was the product quality and durability?', '产品质量和耐用程度怎么样？'];
+  if (f === 'furniture') return ['How was the workmanship and finish?', '做工和表面处理怎么样？'];
+  return ['How was the product quality?', '产品质量怎么样？']; /* 外贸等通用问法 */
+}
+function surveyTags(f){
+  var base = [['quality','Quality 质量'],['delivery','Delivery Time 交期'],['service','Service 服务'],
+    ['price','Price 价格'],['communication','Communication 沟通']];
+  if (f === 'garment') base.push(['fit','Fit 合身']);
+  if (f === 'hardware') base.push(['durability','Durability 耐用']);
+  if (f === 'furniture') base.push(['installation','Installation 安装']);
+  base.push(['other','Other 其他']);
+  return base;
+}
+function initSf(param){
+  var key = s(param.orderSource) + ':' + s(param.orderId);
+  if (X.sf && X.sf.key === key) return X.sf;
+  var existing = param.orderId ? surveyForOrder(param.orderId, param.orderSource, param.factory) : null;
+  var contacted = existing ? isContactedSurvey(existing) : true;
+  X.sf = { key:key, param:param, existing:existing, contacted:true,
+    nps: existing && existing.nps != null && contacted ? num(existing.nps) : null,
+    tags:{}, scores:{ quality:num(existing && existing.quality_score) || 0,
+      delivery:num(existing && existing.delivery_score) || 0,
+      service:num(existing && existing.service_score) || 0,
+      price:num(existing && existing.price_score) || 0,
+      after_sales:num(existing && existing.after_sales_score) || 0 },
+    hasIssue: !!(existing && (existing.has_issue || existing.after_sales_score)),
+    received: (existing && existing.received_status) || 'yes',
+    resolved: existing && existing.issue_resolved != null ? s(existing.issue_resolved) : '',
+    reason: (existing && existing.reason) || '',
+    nextContact: fmtDate(existing && existing.next_contact_date) === '—' ? '' : fmtDate(existing.next_contact_date),
+    needsQuote: !!(existing && existing.needs_quote_help) };
+  arr(existing && existing.tags).forEach(function(t){ X.sf.tags[t] = true; });
+  return X.sf;
+}
+function scoreGroupHTML(group, en, zh, valNow){
+  var h = '<div class="fx-q">' + esc(en) + '<small>' + esc(zh) + '（1 最差 · 5 最好）</small></div><div class="fx-score">';
+  for (var i = 1; i <= 5; i++) {
+    h += '<button type="button" data-sf-score="' + group + ':' + i + '" class="' + (valNow === i ? 'on' : '') + '">' + i + '</button>';
+  }
+  return h + '</div>';
+}
+function surveyFormHTML(param){
+  var cp = crmPerms();
+  if (!cp.survey && !canApproveNew('survey_edit')) return noAccessFx('crm');
+  var sf = initSf(param);
+  var f = param.factory || 'garment';
+  var cust = param.customerId ? custById(param.customerId) : null;
+  var custLabel = param.customerName || (cust ? custName(cust) : '');
+  var phone = cust ? (custPhone(cust) || custWhatsapp(cust)) : '';
+  var h = '<div class="view-head"><button type="button" class="btn" id="sfBack">← Back 返回</button>' +
+    '<h1>Satisfaction Follow-up 满意度回访<small>' + esc(factName(f)) +
+    (param.orderNo ? ' · ' + esc(param.orderNo) : '') + (custLabel ? ' · ' + esc(custLabel) : '') + '</small></h1></div>';
+  h += errorBannerHTML();
+  h += '<form id="sfForm" class="fx-form"><div class="card">';
+  if (phone) {
+    var waDigits = digits(phone);
+    if (waDigits.length === 10 && waDigits.charAt(0) === '0') waDigits = '260' + waDigits.slice(1);
+    h += '<p class="fx-actions"><a class="btn" href="tel:' + esc(phone) + '">Call 打电话 ' + esc(phone) + '</a>' +
+      '<a class="btn" href="https://wa.me/' + esc(waDigits) + '" target="_blank" rel="noopener">WhatsApp 聊天</a></p>';
+  }
+  h += '<div class="fx-q">Did you reach the customer? 联系上客户了吗？</div>' +
+    '<div class="fx-seg"><button type="button" class="btn' + (sf.contacted ? ' on' : '') + '" id="sfContactedYes">Contacted 已联系上</button>' +
+    '<button type="button" class="btn' + (!sf.contacted ? ' on' : '') + '" id="sfContactedNo">Not Contacted 未联系上</button></div>';
+  if (!sf.contacted) {
+    h += '<div class="grid" style="margin-top:12px">' +
+      fxField('sfNextContact', 'Next Contact Date 下次联系日期', 'date', sf.nextContact || addDaysStr(todayStr(), 1)) + '</div>' +
+      fxTextarea('sfReason', 'Note 备注（没接通/关机/说过几天再打）', sf.reason) +
+      '<button type="submit" class="btn primary block" id="sfSubmit" style="min-height:52px;font-size:17px;margin-top:12px">Save 保存（到期待回访里还会出现）</button>';
+    h += '</div></form>';
+    return h;
+  }
+  h += '<div class="fx-q">Did you receive everything correctly?<small>货都收齐、收对了吗？</small></div>' +
+    '<div class="fx-seg">' +
+    [['yes','Yes, all correct 都收齐收对了'],['partial','Partly missing 少了一部分'],['problem','Wrong / damaged 错货或破损']].map(function(op){
+      return '<button type="button" class="btn' + (sf.received === op[0] ? ' on' : '') + '" data-sf-received="' + op[0] + '">' + op[1] + '</button>';
+    }).join('') + '</div>';
+  h += '<div class="fx-q">How likely are you to recommend us to a friend or colleague?' +
+    '<small>您有多大可能把我们推荐给朋友或同行？0 = 完全不会，10 = 非常愿意</small></div><div class="fx-nps">';
+  for (var n = 0; n <= 10; n++) {
+    var cls = (sf.nps === n ? 'on ' : '') + (n <= 6 ? 'low' : (n <= 8 ? 'mid' : ''));
+    h += '<button type="button" data-sf-nps="' + n + '" class="' + cls + '">' + n + '</button>';
+  }
+  h += '</div><p class="muted">0–6 不满意 · 7–8 一般 · 9–10 很满意</p>';
+  h += fxTextarea('sfReason', 'What is the main reason for your score? 给这个分数的主要原因是什么？', sf.reason);
+  h += '<div class="fx-q">What was it mainly about?<small>主要是哪方面？可多选</small></div><div class="fx-tabs">' +
+    surveyTags(f).map(function(t){
+      return '<button type="button" class="chip fx-tag' + (sf.tags[t[0]] ? ' on' : '') + '" data-sf-tag="' + t[0] + '">' + esc(t[1]) + '</button>';
+    }).join('') + '</div>';
+  var qq = qualityQuestion(f);
+  h += scoreGroupHTML('quality', qq[0], qq[1], sf.scores.quality);
+  h += scoreGroupHTML('delivery', 'Was it delivered on time?', '交货准时吗？', sf.scores.delivery);
+  h += scoreGroupHTML('service', 'How was our service and communication?', '我们的服务和沟通怎么样？', sf.scores.service);
+  h += scoreGroupHTML('price', 'How was the price for the value?', '价格和得到的价值相比怎么样？', sf.scores.price);
+  h += '<div class="fx-q">Was there any problem with this order?<small>这单有没有出问题？</small></div>' +
+    '<div class="fx-seg"><button type="button" class="btn' + (!sf.hasIssue ? ' on' : '') + '" id="sfIssueNo">No Problem 没问题</button>' +
+    '<button type="button" class="btn' + (sf.hasIssue ? ' on' : '') + '" id="sfIssueYes">There Was a Problem 有问题</button></div>';
+  if (sf.hasIssue) {
+    h += scoreGroupHTML('after_sales', 'How well did we handle the problem?', '我们处理问题的售后怎么样？', sf.scores.after_sales);
+    h += '<div class="fx-q">Is the problem solved now?<small>问题解决了吗？</small></div><div class="fx-seg">' +
+      [['true','Solved 已解决'],['false','Not Solved 还没解决']].map(function(op){
+        return '<button type="button" class="btn' + (sf.resolved === op[0] ? ' on' : '') + '" data-sf-resolved="' + op[0] + '">' + op[1] + '</button>';
+      }).join('') + '</div>';
+  }
+  h += fxCheck('sfNeedsQuote', 'Customer needs help with a new quotation 客户需要帮忙报价（新单）', sf.needsQuote);
+  h += '<button type="submit" class="btn primary block" id="sfSubmit" style="min-height:52px;font-size:17px;margin-top:12px">Save Survey 保存回访</button>';
+  h += '</div></form>';
+  return h;
+}
+function collectSfDom(){
+  var sf = X.sf; if (!sf) return;
+  if ($('sfReason')) sf.reason = val('sfReason');
+  if ($('sfNextContact')) sf.nextContact = val('sfNextContact');
+  if ($('sfNeedsQuote')) sf.needsQuote = checked('sfNeedsQuote');
+}
+function surveyBack(param){
+  X.sf = null;
+  if (param.backView) go(param.backView, param.backParam);
+  else go('crmFollowups');
+}
+function bindSurveyForm(param){
+  var sf = initSf(param);
+  bindRetry();
+  $('sfBack').onclick = function(){ surveyBack(param); };
+  var cy = $('sfContactedYes'), cn = $('sfContactedNo');
+  if (cy) cy.onclick = function(){ collectSfDom(); sf.contacted = true; render(); };
+  if (cn) cn.onclick = function(){ collectSfDom(); sf.contacted = false; render(); };
+  qsa('[data-sf-received]').forEach(function(b){
+    b.onclick = function(){ collectSfDom(); sf.received = b.getAttribute('data-sf-received'); render(); };
+  });
+  qsa('[data-sf-nps]').forEach(function(b){
+    b.onclick = function(){ collectSfDom(); sf.nps = num(b.getAttribute('data-sf-nps')); render(); };
+  });
+  qsa('[data-sf-tag]').forEach(function(b){
+    b.onclick = function(){
+      collectSfDom();
+      var t = b.getAttribute('data-sf-tag');
+      sf.tags[t] = !sf.tags[t];
+      render();
+    };
+  });
+  qsa('[data-sf-score]').forEach(function(b){
+    b.onclick = function(){
+      collectSfDom();
+      var parts = b.getAttribute('data-sf-score').split(':');
+      sf.scores[parts[0]] = num(parts[1]);
+      render();
+    };
+  });
+  var iy = $('sfIssueYes'), ino = $('sfIssueNo');
+  if (iy) iy.onclick = function(){ collectSfDom(); sf.hasIssue = true; render(); };
+  if (ino) ino.onclick = function(){ collectSfDom(); sf.hasIssue = false; render(); };
+  qsa('[data-sf-resolved]').forEach(function(b){
+    b.onclick = function(){ collectSfDom(); sf.resolved = b.getAttribute('data-sf-resolved'); render(); };
+  });
+  $('sfForm').onsubmit = function(e){
+    e.preventDefault();
+    collectSfDom();
+    if (sf.contacted && sf.nps == null) { toast('请先点一个 0–10 的分数 Please pick a score from 0 to 10'); return; }
+    if (!sf.contacted && !sf.nextContact) { toast('请填下次联系日期 Please set the next contact date'); return; }
+    var survey = sf.existing ? clone(sf.existing) : {};
+    survey.customer_id = param.customerId || survey.customer_id || '';
+    survey.order_id = param.orderId || '';
+    survey.order_source = param.orderSource || 'factory';
+    survey.factory = param.factory || '';
+    survey.order_no = param.orderNo || survey.order_no || '';
+    survey.customer_name = param.customerName || survey.customer_name || '';
+    survey.contacted = sf.contacted;
+    survey.status = sf.contacted ? 'completed' : 'not_contacted';
+    survey.contact_status = sf.contacted ? 'contacted' : 'not_contacted';
+    survey.next_contact_date = sf.contacted ? '' : sf.nextContact;
+    survey.reason = sf.reason;
+    survey.surveyed_by = myName();
+    survey.surveyed_at = Date.now();
+    if (sf.contacted) {
+      survey.nps = sf.nps;
+      survey.received_status = sf.received;
+      survey.tags = Object.keys(sf.tags).filter(function(t){ return sf.tags[t]; });
+      survey.quality_score = sf.scores.quality || null;
+      survey.delivery_score = sf.scores.delivery || null;
+      survey.service_score = sf.scores.service || null;
+      survey.price_score = sf.scores.price || null;
+      survey.has_issue = sf.hasIssue;
+      survey.after_sales_score = sf.hasIssue ? (sf.scores.after_sales || null) : null;
+      survey.issue_resolved = sf.hasIssue ? (sf.resolved === '' ? null : sf.resolved === 'true') : null;
+      survey.needs_quote_help = sf.needsQuote;
+    }
+    var btn = $('sfSubmit'); if (btn) btn.disabled = true;
+    var path = sf.existing && sf.existing.id ? '/api/crm/surveys/' + encodeURIComponent(sf.existing.id) : '/api/crm/surveys';
+    apiJSON(path, sf.existing && sf.existing.id ? 'PATCH' : 'POST', { survey:survey }).then(function(res){
+      if (btn) btn.disabled = false;
+      if (res.status === 202 || (res.j && res.j.approval_required)) {
+        toast('已提交审批 Submitted for approval');
+      } else if (!res.ok) { toast(errText(res, '回访保存失败 Survey save failed')); return; }
+      else toast(sf.contacted
+        ? ('回访已保存 Survey saved · NPS ' + sf.nps + (sf.nps <= 6 ? '（低分已进待处理 Low score added to handling list）' : ''))
+        : '已记下次联系日期 Next contact date saved');
+      loadBootstrap(true).then(function(){ surveyBack(param); });
+    }).catch(function(){ if (btn) btn.disabled = false; toast('回访保存失败，请检查网络 Survey save failed'); });
+  };
+}
+
+/* ================= pending follow-ups 待回访 ================= */
+function crmFollowupsHTML(){
+  if (!crmPerms().view) return noAccessFx('factorySelect');
+  var list = followupList();
+  var h = headHTML('crm', '客户管理 Customers', 'Pending Follow-ups 待回访',
+    'DELIVERED ORDERS NOT SURVEYED YET 已交货还没回访 · 到期 = 交货后 2 天');
+  h += errorBannerHTML();
+  if (!list.length) h += '<div class="empty">没有待回访的订单，全部回访完了。<br>No pending follow-ups. All caught up.</div>';
+  list.forEach(function(item, idx){
+    var overdueDays = daysSince(item.due);
+    var nextContact = item.survey && item.survey.next_contact_date ? fmtDate(item.survey.next_contact_date) : '';
+    h += '<div class="fx-row' + (overdueDays > 0 ? ' overdue' : '') + '"><span class="r1">' +
+      '<span class="no">' + esc(item.orderNo || '—') + '</span>' +
+      '<span class="cust">' + esc(item.customerName) + '</span>' +
+      '<span class="status producing">' + esc(factShort(item.factory)) + '</span>' +
+      (overdueDays > 0 ? '<span class="status" style="background:#c0392b;color:#fff">已逾期 ' + overdueDays + ' 天 Overdue</span>'
+        : '<span class="status pending">到期 Due ' + esc(item.due || '—') + '</span>') + '</span>' +
+      '<span class="r2"><span>交货 Delivered ' + esc(fmtDate(item.delivered)) + '</span>' +
+      (item.phone ? '<span>' + esc(item.phone) + '</span>' : '') +
+      (nextContact ? '<span>上次没联系上，下次联系 Next contact ' + esc(nextContact) + '</span>' : '') +
+      '</span><span class="fx-actions" style="margin-top:8px">' +
+      (item.phone ? '<a class="btn small" href="tel:' + esc(item.phone) + '">Call 打电话</a>' : '') +
+      (crmPerms().survey ? '<button type="button" class="btn small primary" data-fu-start="' + idx + '">Start Follow-up 开始回访</button>' : '') +
+      (item.kind === 'bulk'
+        ? '<button type="button" class="btn small" data-fu-bulk="' + esc(item.orderId) + '">Open Order 打开订单</button>'
+        : '<button type="button" class="btn small" data-fu-ford="' + esc(item.orderId) + '" data-fu-ffact="' + item.factory + '">Open Order 打开订单</button>') +
+      '</span></div>';
+  });
+  X.fuList = list;
+  return h;
+}
+function bindCrmFollowups(){
+  bindRetry();
+  qsa('[data-fu-start]').forEach(function(b){
+    b.onclick = function(){
+      var item = arr(X.fuList)[num(b.getAttribute('data-fu-start'))];
+      if (!item) return;
+      go('surveyForm', { customerId:item.customerId, orderId:item.orderId,
+        orderSource:item.kind === 'bulk' ? 'bulk' : 'factory', factory:item.factory,
+        orderNo:item.orderNo, customerName:item.customerName,
+        backView:'crmFollowups', backParam:null });
+    };
+  });
+  qsa('[data-fu-bulk]').forEach(function(b){ b.onclick = function(){ go('detail', b.getAttribute('data-fu-bulk')); }; });
+  qsa('[data-fu-ford]').forEach(function(b){
+    b.onclick = function(){ go('factoryOrderDetail', { factory:b.getAttribute('data-fu-ffact'), orderId:b.getAttribute('data-fu-ford') }); };
+  });
+}
+
+/* ================= approvals all 全部待审批 ================= */
+function approvalTypeLabel(a){
+  var t = s(a.type || a.kind || a.request_type || '');
+  var map = { factory_edit:'Edit Order 修改订单', factory_delete:'Delete Order 删除订单',
+    factory_payment_delete:'Delete Payment 删除付款', survey_edit:'Edit Survey 修改回访',
+    edit:'Edit 修改', delete:'Delete 删除', payment_delete:'Delete Payment 删除付款' };
+  return map[t] || (t ? t : 'Request 申请');
+}
+function approvalFactory(a){
+  var f = a.factory || (a.payload && a.payload.factory) || (a.order && a.order.factory) || '';
+  if (FACT[f]) return f;
+  var o = a.order_id ? fordById(a.order_id) : null;
+  if (o) return fordFactory(o);
+  if (s(a.type).indexOf('survey') >= 0) return 'garment';
+  return 'hardware';
+}
+function approvalsAllHTML(){
+  if (!canAnyApproveAll()) return noAccessFx('factorySelect');
+  var filter = X.apprFilter || 'all';
+  var h = headHTML('factorySelect', '选择工厂 Factories', 'Approvals 待审批',
+    'ALL FACTORIES 全部工厂的申请');
+  h += errorBannerHTML();
+  h += '<div class="fx-tabs">' +
+    [{ code:'all', en:'All', zh:'全部' }].concat(BIZ_KEYS.map(function(f){
+      return { code:f, en:FACT[f].shortEn, zh:FACT[f].shortZh };
+    })).map(function(t){
+      return '<button type="button" class="chip' + (filter === t.code ? ' on' : '') + '" data-appr-filter="' + t.code + '">' + t.en + ' ' + t.zh + '</button>';
+    }).join('') + '</div>';
+  if ((filter === 'all' || filter === 'garment') && canAnyBulkApprove()) {
+    var bp = pendingApprovalCount();
+    h += '<button type="button" class="fx-row" id="apprGarment"><span class="r1">' +
+      '<span class="no">Garment Approvals 制衣待审批</span>' +
+      (bp ? '<span class="badge">' + bp + '</span>' : '<span class="muted">暂无 None</span>') + '</span>' +
+      '<span class="r2"><span>订单状态、修改、删除和付款删除申请，点开处理 Order status, edit, delete & payment-delete requests</span></span></button>';
+  }
+  var list = pendingNewApprovals().filter(function(a){
+    return filter === 'all' || approvalFactory(a) === filter;
+  }).sort(function(a, b){ return dateMs(b.created_at) - dateMs(a.created_at); });
+  if (!list.length && filter !== 'garment') {
+    h += '<div class="empty">这个分类下没有待审批的申请。<br>No pending requests here.</div>';
+  }
+  list.forEach(function(a){
+    var f = approvalFactory(a);
+    var summary = pick(a, ['summary','changes_summary','description','title'], '');
+    var reason = pick(a, ['reason'], '');
+    var requester = pick(a, ['requested_by_name','requester_name','requested_by','created_by'], '');
+    var orderNo = pick(a, ['order_no'], '');
+    var oid = a.order_id || (a.payload && a.payload.order_id) || '';
+    h += '<div class="fx-row"><span class="r1"><span class="no">' + esc(approvalTypeLabel(a)) + '</span>' +
+      '<span class="status producing">' + esc(factShort(f)) + '</span>' +
+      (orderNo ? '<span class="cust">' + esc(orderNo) + '</span>' : '') + '</span>' +
+      (summary ? '<span class="r2"><span>' + esc(summary) + '</span></span>' : '') +
+      (reason ? '<span class="r2"><span>原因 Reason: ' + esc(reason) + '</span></span>' : '') +
+      '<span class="r2"><span>申请人 Requested by ' + esc(requester || '—') + '</span>' +
+      '<span>' + esc(a.created_at ? new Date(dateMs(a.created_at) || a.created_at).toLocaleString() : '') + '</span></span>' +
+      '<span class="fx-actions" style="margin-top:8px">' +
+      '<button type="button" class="btn small primary" data-appr-yes="' + esc(a.id) + '">Approve 批准</button>' +
+      '<button type="button" class="btn small danger" data-appr-no="' + esc(a.id) + '">Reject 拒绝</button>' +
+      (oid && (f === 'hardware' || f === 'furniture')
+        ? '<button type="button" class="btn small" data-appr-order="' + esc(oid) + '" data-appr-ofact="' + f + '">View Order 看订单</button>' : '') +
+      '</span></div>';
+  });
+  return h;
+}
+function bindApprovalsAll(){
+  bindRetry();
+  qsa('[data-appr-filter]').forEach(function(b){
+    b.onclick = function(){ X.apprFilter = b.getAttribute('data-appr-filter'); render(); };
+  });
+  var g = $('apprGarment'); if (g) g.onclick = function(){ go('approvals'); };
+  function decide(id, approve){
+    apiJSON('/api/factory/approvals/' + encodeURIComponent(id) + '/decide', 'POST', { approve:approve })
+      .then(function(res){
+        if (!res.ok) { toast(errText(res, '操作失败 Failed')); return; }
+        toast(approve ? '已批准 Approved' : '已拒绝 Rejected');
+        X.approvalsFresh = false;
+        loadBootstrap(true).then(function(){ return fetchApprovals(); }).then(function(){ render(); });
+      }).catch(function(){ toast('操作失败，请检查网络 Failed'); });
+  }
+  qsa('[data-appr-yes]').forEach(function(b){ b.onclick = function(){ decide(b.getAttribute('data-appr-yes'), true); }; });
+  qsa('[data-appr-no]').forEach(function(b){ b.onclick = function(){ decide(b.getAttribute('data-appr-no'), false); }; });
+  qsa('[data-appr-order]').forEach(function(b){
+    b.onclick = function(){ go('factoryOrderDetail', { factory:b.getAttribute('data-appr-ofact'), orderId:b.getAttribute('data-appr-order') }); };
+  });
+}
+
+/* ================= render override 路由扩展 ================= */
+var origRender = render;
+var NEW_VIEWS = { factorySelect:1, factoryHome:1, factoryCustomerPick:1, factoryOrderForm:1,
+  factoryOrders:1, factoryOrderDetail:1, productLibrary:1, productForm:1,
+  crm:1, crmCustomer:1, crmForm:1, surveyForm:1, approvalsAll:1, crmFollowups:1 };
+var BOOTSTRAP_VIEWS = { factoryCustomerPick:1, factoryOrderForm:1, factoryOrders:1,
+  factoryOrderDetail:1, productLibrary:1, productForm:1, crm:1, crmCustomer:1,
+  crmForm:1, surveyForm:1, crmFollowups:1 };
+function dispatchNew(view, param, v){
+  if (BOOTSTRAP_VIEWS[view] && !X.loaded) {
+    loadBootstrap(false);
+    v.innerHTML = loadingHTML('Loading 加载中');
+    return;
+  }
+  loadBootstrap(false);
+  if (view === 'approvalsAll' && !X.approvalsFresh) {
+    X.approvalsFresh = true;
+    fetchApprovals();
+  }
+  if (view === 'factorySelect') { v.innerHTML = factorySelectHTML(); bindFactorySelect(); }
+  else if (view === 'factoryHome') { v.innerHTML = factoryHomeHTML(param); bindFactoryHome(param); }
+  else if (view === 'factoryCustomerPick') { v.innerHTML = factoryCustomerPickHTML(param); bindFactoryCustomerPick(param); }
+  else if (view === 'factoryOrderForm') { v.innerHTML = factoryOrderFormHTML(param); bindFactoryOrderForm(param); }
+  else if (view === 'factoryOrders') { v.innerHTML = factoryOrdersHTML(param); bindFactoryOrders(param); }
+  else if (view === 'factoryOrderDetail') { v.innerHTML = factoryOrderDetailHTML(param); bindFactoryOrderDetail(param); }
+  else if (view === 'productLibrary') { v.innerHTML = productLibraryHTML(param); bindProductLibrary(param); }
+  else if (view === 'productForm') { v.innerHTML = productFormHTML(param); bindProductForm(param); }
+  else if (view === 'crm') { v.innerHTML = crmHTML(); bindCrm(); }
+  else if (view === 'crmCustomer') { v.innerHTML = crmCustomerHTML(param); bindCrmCustomer(param); }
+  else if (view === 'crmForm') { v.innerHTML = crmFormHTML(param); bindCrmForm(param); }
+  else if (view === 'surveyForm') { v.innerHTML = surveyFormHTML(param); bindSurveyForm(param); }
+  else if (view === 'approvalsAll') { v.innerHTML = approvalsAllHTML(); bindApprovalsAll(); }
+  else if (view === 'crmFollowups') { v.innerHTML = crmFollowupsHTML(); bindCrmFollowups(); }
+}
+render = function(){
+  renderWho();
+  var v = $('view');
+  var gate = $('authGate');
+  if (!S.session) { origRender(); return; }
+  if (gate) gate.style.display = 'none';
+  renderSyncbar();
+  var sb = $('syncbar');
+  if (sb) sb.style.display = can('view') ? '' : 'none';
+  var view = current.view, param = current.param;
+  if (view === 'garmentHome') view = 'home';
+  if (view !== 'approvalsAll') X.approvalsFresh = false;
+  if (NEW_VIEWS[view]) { dispatchNew(view, param, v); hydrateImages(v); return; }
+  if (!can('view')) {
+    v.innerHTML = noAccessHTML() +
+      '<div style="margin-top:14px"><button type="button" class="btn primary" id="fxNoAccessBack">← Select Factory 选择工厂</button></div>';
+    var b = $('fxNoAccessBack'); if (b) b.onclick = function(){ go('factorySelect'); };
+    return;
+  }
+  /* 原制衣视图分发（与原 render 一致，仅 home/pickCustomer/orderForm/detail 做后处理） */
+  if (view === 'home') { v.innerHTML = homeHTML(); bindHome(); postGarmentHome(); }
+  else if (view === 'pickCustomer') { v.innerHTML = pickCustomerHTML(); bindPickCustomer(); postPickCustomer(); }
+  else if (view === 'orderForm') { v.innerHTML = orderFormHTML(param); bindOrderForm(param); postOrderForm(param); }
+  else if (view === 'orders') { v.innerHTML = ordersHTML(); bindOrders(); }
+  else if (view === 'detail') { v.innerHTML = detailHTML(param); bindDetail(param); postDetail(param); }
+  else if (view === 'sheet') { v.innerHTML = sheetPageHTML(param); bindSheet(param); }
+  else if (view === 'approvals') { v.innerHTML = approvalsHTML(); bindApprovals(); }
+  else if (view === 'styles') { v.innerHTML = stylesHTML(); bindStyles(); }
+  else if (view === 'styleDetail') { v.innerHTML = styleDetailHTML(param); bindStyleDetail(param); }
+  else if (view === 'styleForm') { v.innerHTML = styleFormHTML(param); bindStyleForm(param); }
+  else { current = { view:'factorySelect', param:null }; dispatchNew('factorySelect', null, v); }
+  hydrateImages(v);
+};
+/* 手动刷新拉取时一并刷新客户/工厂数据 */
+var origPullAll = pullAll;
+pullAll = function(manual){
+  var p = origPullAll(manual);
+  if (S.session && hasAnyNewAccess()) loadBootstrap(true);
+  return p;
+};
+/* ================= init: 默认选工厂页，#crm 直达客户管理，#garment 直达制衣首页 ================= */
+function applyHash(){
+  var hash = s(location.hash || '').replace(/^#/, '').toLowerCase();
+  if (hash === 'crm') { current = { view:'crm', param:null }; return true; }
+  if (hash === 'garment') { current = { view:'home', param:null }; return true; }
+  if (hash === 'factory' || hash === 'factories') { current = { view:'factorySelect', param:null }; return true; }
+  return false;
+}
+if (!applyHash() && current.view === 'home') current = { view:'factorySelect', param:null };
+window.addEventListener('hashchange', function(){ if (applyHash()) render(); });
+render();
+loadBootstrap(false);
+})();
+</script>
+
 <!-- ZPTB version check: bump ZPTB_PAGE_VERSION on every release (all 7 sites, same value).
      Entry lives at the END of Settings (hub) / account menu (learn); business sites have no
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.21.3';
+  var ZPTB_PAGE_VERSION = '2026.12.24.1';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
