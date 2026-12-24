@@ -3597,7 +3597,7 @@ var X = { loaded:false, loading:false, error:'', customers:[], products:[], orde
    CRM / 五金 / 家具所有写操作先存本机立即生效，点「一键上传服务器」
    才逐项传；队列和数据缓存都在 localStorage，刷新/关页面不丢。
    刷新拉取与本机未上传数据合并，未上传的不会被覆盖。 */
-X.queue = []; X.cacheLoaded = false; X.uploading = false;
+X.queue = []; X.cacheLoaded = false; X.uploading = false; X.clearEpochs = {};
 /* 五金/家具下拉选项：服务器共享设置（工作台设置→基础资料），刷新拉取
    时随 bootstrap 下来并缓存本机，没网用缓存/预置继续下单。 */
 function fxOptPair(zh,en){ return { zh:zh, en:en }; }
@@ -3695,7 +3695,7 @@ function saveFxLocal(){
   try {
     localStorage.setItem(fxCacheKey(), JSON.stringify({ customers:X.customers, products:X.products,
       orders:X.orders, surveys:X.surveys, approvals:X.approvals, stats:X.stats,
-      factoryOptions:X.factoryOptions, saved_at:Date.now() }));
+      factoryOptions:X.factoryOptions, clearEpochs:X.clearEpochs || {}, saved_at:Date.now() }));
     localStorage.setItem(fxQueueKey(), JSON.stringify(X.queue));
   } catch(e) {
     /* 空间满：至少保队列，缓存丢弃 */
@@ -3714,6 +3714,7 @@ function loadFxLocal(){
       X.surveys = arr(c.surveys); X.approvals = arr(c.approvals); X.stats = c.stats || {};
       var cachedOpts = fxNormOptions(c.factoryOptions);
       if (cachedOpts) X.factoryOptions = cachedOpts;
+      if (c.clearEpochs && typeof c.clearEpochs === 'object') X.clearEpochs = c.clearEpochs;
       X.cacheLoaded = true; X.loaded = true;
     }
   } catch(e){}
@@ -3890,6 +3891,50 @@ function afterBootstrap(first){
     render();
   }
 }
+/* 一键清空 epoch：管理员清了某模块后，刷新拉取拿到新 epoch，
+   本机该模块在清空前排队的待上传直接丢掉，不能上传复活；
+   其他模块的待上传保留。产品库永远不清，产品队列不动。 */
+function fxOpClearScopes(op){
+  if (!op) return [];
+  if (op.kind === 'customer') return ['customers'];
+  if (op.kind === 'product') return [];
+  if (op.kind === 'survey') {
+    var sv = (op.body && op.body.survey) || {};
+    var out = ['surveys', 'customers'];
+    if (sv.factory === 'hardware' || sv.factory === 'furniture') out.push(sv.factory);
+    if (sv.order_source === 'hardware' || sv.order_source === 'furniture') out.push(sv.order_source);
+    return out;
+  }
+  if (op.kind === 'approval_request') {
+    var ph = op.placeholder || {};
+    var out2 = ['approvals'];
+    if (ph.factory === 'hardware' || ph.factory === 'furniture') out2.push(ph.factory);
+    return out2;
+  }
+  if (op.kind === 'approval_decide') return ['approvals'];
+  if (op.kind === 'order' || op.kind === 'payment') {
+    var f = op.factory || ((op.body && op.body.order) || {}).factory || '';
+    if (!f && op.entityId) { var o = fordById(op.entityId); if (o) f = fordFactory(o); }
+    return (f === 'hardware' || f === 'furniture') ? [f] : [];
+  }
+  return [];
+}
+function applyFxClearEpochs(epochs){
+  if (!epochs || typeof epochs !== 'object') return 0;
+  var dropped = 0;
+  Object.keys(epochs).forEach(function(scope){
+    var epoch = num(epochs[scope]);
+    if (!epoch || epoch <= num((X.clearEpochs || {})[scope])) return;
+    var before = X.queue.length;
+    X.queue = X.queue.filter(function(op){
+      if (num(op.created_at) > epoch) return true;
+      return fxOpClearScopes(op).indexOf(scope) < 0;
+    });
+    dropped += before - X.queue.length;
+    X.clearEpochs[scope] = epoch;
+  });
+  return dropped;
+}
 function loadBootstrap(force){
   if (!S.session || X.loading) return Promise.resolve();
   if (!hasAnyNewAccess()) { X.loaded = true; return Promise.resolve(); }
@@ -3906,8 +3951,10 @@ function loadBootstrap(force){
       X.approvals = arr(j.approvals); X.stats = j.stats || {};
       var freshOpts = fxNormOptions(j.factory_options);
       if (freshOpts) X.factoryOptions = freshOpts;
+      var droppedByClear = applyFxClearEpochs(j.clear_epochs);
       X.error = ''; X.cacheLoaded = true;
       applyQueueToState();
+      if (droppedByClear) toast('管理员已清空相关数据，本机 ' + droppedByClear + ' 条旧待上传已清掉，不会再上传。Admin cleared that data — ' + droppedByClear + ' old pending upload(s) on this device were dropped.');
       X.loaded = true; saveFxLocal();
     } else {
       X.error = X.cacheLoaded
@@ -5375,7 +5422,7 @@ function bindFactoryOrderDetail(param){
           label:'订单 Order ' + (o.customer_name || ''), method:'POST', path:'/api/factory/orders',
           body:{ order:clone(order), reason:'' } });
       } else {
-        enqueueFx({ kind:'payment', entityId:o.id, coalesceKey:'payment:' + payment.id,
+        enqueueFx({ kind:'payment', factory:f, entityId:o.id, coalesceKey:'payment:' + payment.id,
           label:'付款 Payment ' + (o.order_no || o.customer_name || ''), method:'POST',
           path:'/api/factory/orders/' + encodeURIComponent(o.id) + '/payments',
           body:{ payment:clone(payment) } });
@@ -6638,7 +6685,7 @@ loadBootstrap(false);
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.24.9';
+  var ZPTB_PAGE_VERSION = '2026.12.24.10';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
