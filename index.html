@@ -3337,7 +3337,7 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
     msgsEl.scrollTop = msgsEl.scrollHeight;
     return d;
   }
-  var CHIPS = ['怎么录付款？', '交货风险分析', '报价参考', '异常订单', '呆滞库存', '补货建议', '扣分趋势', 'How do I record a payment?', 'Delivery risk analysis', 'Quote reference', 'Abnormal orders', 'Slow-moving stock', 'Replenishment advice', 'FSA deduction trend'];
+  var CHIPS = ['五金厂怎么下单？', '家具附件怎么加？', '怎么添加客户？', 'NPS怎么算？', '回访电话怎么说？', '下拉选项在哪加？', '怎么录付款？', '交货风险分析', '待回访逾期和低分未处理', '五金家具交货和尾款风险', '客户多久没下单了？', '哪些客户先联系？', 'NPS趋势怎么样？', '回款风险', '异常订单', '销量趋势', 'How do I place a hardware order?', 'How do I add furniture photos?', 'How do I add a customer?', 'How is NPS calculated?', 'What do I say on a follow-up call?', 'Where do I add dropdown options?', 'How do I record a payment?', 'Delivery risk analysis', 'Overdue follow-ups and open low scores', 'Hardware & furniture delivery and balance risks', 'Which customers have not ordered for a long time?', 'Which customers should I contact first?', 'How is the NPS trend?', 'Payment risk', 'Abnormal orders', 'Sales trend'];
   CHIPS.forEach(function (c) {
     var b = document.createElement('button');
     b.type = 'button'; b.className = 'zptb-ai-chip'; b.textContent = c;
@@ -3393,6 +3393,7 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
     });
   }
 
+  window.__zptbAiAsk = function (q) { if (panel.style.display !== 'flex') btn.click(); ask(q); };
   btn.addEventListener('click', function () {
     setQuick(false);
     panel.style.display = 'flex';
@@ -4120,6 +4121,265 @@ function custOrderCounts(c){
   S.orders.forEach(function(o){ if (matchCustomerOrder(c, o)) ga++; });
   return { garment: ga, hardware: hw, furniture: fu, foreign_trade: ft, total: ga + hw + fu + ft };
 }
+/* ================= AI analysis helpers (read-only, on-device data) =================
+   Customer value / dormant / cross-sell, payment risk, order-save
+   anomaly reminders, sales trend. Amounts only with payment
+   permission; reminders never block saving. */
+function canSeeMoney(){ return crmPerms().amount_view || factoryPerms().payment_view || can('payment_view'); }
+function custAllOrders(c){
+  var out = [];
+  S.orders.forEach(function(o){
+    if (!matchCustomerOrder(c, o) || o.status === 'cancelled') return;
+    out.push({ kind:'bulk', factory:'garment', order:o, total:orderTotal(o),
+      balance:orderTotal(o) - paidTotal(o), created:o.created_at,
+      delivery:o.delivered_at || o.delivery_date, status:o.status || 'pending', currency:o.currency });
+  });
+  X.orders.forEach(function(o){
+    if (!matchCustomerOrder(c, o) || o.status === 'cancelled') return;
+    out.push({ kind:'factory', factory:fordFactory(o), order:o, total:fordTotal(o),
+      balance:fordBalance(o), created:o.created_at,
+      delivery:o.delivered_at || o.delivery_date, status:o.status || 'pending', currency:o.currency });
+  });
+  return out;
+}
+function custAnalysis(c){
+  var entries = custAllOrders(c);
+  var total = 0, owing = 0, lastMs = 0, bought = {}, overdue = [], payDays = [];
+  entries.forEach(function(e){
+    total += num(e.total);
+    bought[e.factory] = 1;
+    var cms = dateMs(e.created); if (cms > lastMs) lastMs = cms;
+    if (num(e.balance) > 0.005) {
+      owing += num(e.balance);
+      if (e.status === 'delivered') {
+        var od = daysSince(e.delivery);
+        if (od >= 1) overdue.push({ entry:e, days:od, balance:num(e.balance) });
+      }
+    } else if (num(e.total) > 0 && arr(e.order.payments).length && cms) {
+      var lastPay = 0;
+      arr(e.order.payments).forEach(function(p){
+        var ms = dateMs(p.date || p.created_at); if (ms > lastPay) lastPay = ms;
+      });
+      if (lastPay >= cms) payDays.push(Math.round((lastPay - cms) / 86400000));
+    }
+  });
+  overdue.sort(function(a, b){ return b.days - a.days; });
+  var boughtList = ['garment','hardware','furniture'].filter(function(f){ return bought[f]; });
+  var cross = entries.length ? ['garment','hardware','furniture'].filter(function(f){ return !bought[f]; }) : [];
+  var dormantDays = lastMs ? daysSince(lastMs) : null;
+  var avgPay = payDays.length ? Math.round(payDays.reduce(function(a, b){ return a + b; }, 0) / payDays.length) : null;
+  var maxOd = overdue.length ? overdue[0].days : 0;
+  var risk = (overdue.length && maxOd >= 30) ? 'high' : (overdue.length || (avgPay != null && avgPay > 30)) ? 'medium' : 'low';
+  return { entries:entries, count:entries.length, total:total, owing:owing, lastMs:lastMs,
+    dormantDays:dormantDays, dormant:dormantDays != null && dormantDays >= 90,
+    bought:boughtList, cross:cross, overdue:overdue, maxOd:maxOd, avgPay:avgPay,
+    risk:risk, depositPct:risk === 'high' ? 50 : risk === 'medium' ? 30 : 20 };
+}
+var _importantCache = null;
+function importantCustomerIds(){
+  var key = X.customers.length + ':' + X.orders.length + ':' + S.orders.length + ':' + (canSeeMoney() ? 1 : 0);
+  if (_importantCache && _importantCache.key === key) return _importantCache.ids;
+  var rows = X.customers.map(function(c){ return { id:c.id, a:custAnalysis(c) }; })
+    .filter(function(r){ return r.a.count > 0; });
+  var totals = rows.map(function(r){ return r.a.total; }).sort(function(a, b){ return b - a; });
+  var cut = totals.length ? totals[Math.max(0, Math.ceil(totals.length * 0.25) - 1)] : Infinity;
+  var ids = {};
+  rows.forEach(function(r){
+    if (r.a.count >= 3 || (canSeeMoney() && r.a.count >= 2 && r.a.total >= cut && r.a.total > 0)) ids[r.id] = 1;
+  });
+  _importantCache = { key:key, ids:ids };
+  return ids;
+}
+function custTagsHTML(c, a){
+  /* 极简：名字旁最多一个最重要的小标签，尾款逾期优先，其次好久没下单 */
+  a = a || custAnalysis(c);
+  if (canSeeMoney() && a.overdue.length) {
+    return ' <span class="status" style="background:#c0392b;color:#fff">尾款逾期' + a.overdue.length + '单·最久' + a.maxOd + '天</span>';
+  }
+  if (a.dormant) {
+    return ' <span class="status" style="background:#7a5c00;color:#fff">好久没下单' + a.dormantDays + '天</span>';
+  }
+  return '';
+}
+function paymentRiskLineHTML(c){
+  if (!c) return '';
+  if (!canSeeMoney()) {
+    return '<p class="muted" style="margin-top:8px">收款情况请与负责人确认。Confirm payment status with the person in charge.</p>';
+  }
+  var a = custAnalysis(c);
+  if (!a.count) return '<p class="muted" style="margin-top:8px">这个客户还没有订单记录。No orders yet for this customer.</p>';
+  if (a.owing <= 0.005 && !a.overdue.length) {
+    return '<p style="margin-top:8px">回款正常：没有欠款' +
+      (a.avgPay != null ? '，平均回款 ' + a.avgPay + ' 天' : '') +
+      '。Payments OK, nothing owing' + (a.avgPay != null ? ', average payment ' + a.avgPay + ' days' : '') + '.</p>';
+  }
+  return '<p style="margin-top:8px"><span class="fx-red"><b>欠款总额 Owing: ' + money(a.owing, 'K') + '</b></span>' +
+    (a.overdue.length ? ' · 尾款逾期 ' + a.overdue.length + ' 单，最久 ' + a.maxOd + ' 天 Overdue ' + a.overdue.length + ' order(s), longest ' + a.maxOd + ' days' : '') +
+    (a.avgPay != null ? ' · 平均回款 ' + a.avgPay + ' 天 Avg payment ' + a.avgPay + ' days' : ' · 暂无付清记录 No fully-paid history') +
+    '<br>建议订金比例（仅建议）：<b>' + a.depositPct + '%</b> Suggested deposit ' + a.depositPct + '% (suggestion only)</p>';
+}
+function custAnalysisBoxHTML(c){
+  /* 极简：基本资料卡底部一行小字，详细分析点AI问「哪些客户先联系」 */
+  var a = custAnalysis(c);
+  if (!a.count && !a.cross.length) return '';
+  var parts = [];
+  if (a.count) parts.push('下单' + a.count + '次');
+  if (a.lastMs) parts.push('最近下单' + fmtDate(a.lastMs));
+  if (a.bought.length) parts.push('买过' + a.bought.map(function(f){ return FACT[f].shortZh; }).join('、'));
+  if (a.cross.length) parts.push('可介绍' + a.cross.map(function(f){ return FACT[f].shortZh; }).join('、'));
+  if (canSeeMoney() && a.overdue.length) {
+    parts.push('尾款逾期' + a.overdue.length + '单·最久' + a.maxOd + '天·欠' + money(a.owing, 'K'));
+  }
+  if (!parts.length) return '';
+  return '<p class="muted" style="margin-top:10px;font-size:13px">' + esc(parts.join(' · ')) +
+    ' <button type="button" class="btn small" id="ccAiDetail" style="min-height:28px;padding:2px 10px;font-size:12px">AI详细分析</button></p>';
+}
+function aiReminderCardHTML(){
+  /* 极简：一行提醒条，点开才看名单（AI展开） */
+  if (!crmPerms().view) return '';
+  var imp = importantCustomerIds();
+  var nImp = 0, nDormant = 0, nCross = 0;
+  X.customers.forEach(function(c){
+    var a = custAnalysis(c);
+    if (imp[c.id]) nImp++;
+    if (a.dormant) nDormant++;
+    if (a.cross.length) nCross++;
+  });
+  var overdueFu = followupList().filter(function(it){ return daysSince(it.due) >= 1; }).length;
+  var low = lowSurveyList().length;
+  if (!nImp && !nDormant && !nCross && !overdueFu && !low) return '';
+  var bits = ['重要客户' + nImp, '好久没下单' + nDormant, '可介绍其他厂' + nCross];
+  if (overdueFu) bits.push('待回访逾期' + overdueFu + '单');
+  if (low) bits.push('低分未处理' + low);
+  return '<button type="button" id="aiRemindAsk" style="display:block;width:100%;text-align:left;' +
+    'background:#fff8e6;border:1px solid #f0d48a;border-left:5px solid #f5b921;border-radius:10px;' +
+    'padding:10px 12px;margin-bottom:12px;font-size:14px;color:var(--ink);cursor:pointer">' +
+    esc(bits.join('·')) + ' <span style="color:#8a6d00;font-weight:700">点开›</span></button>';
+}
+function bindAiReminderCard(){
+  var b = $('aiRemindAsk');
+  if (b) b.onclick = function(){
+    if (window.__zptbAiAsk) window.__zptbAiAsk('哪些客户先联系？');
+    else toast('点右下角星星问AI Tap the star to ask AI');
+  };
+}
+/* ---- order-save anomaly reminder: warn only, never block ---- */
+function medianOf(arr){
+  var a = arr.filter(function(n){ return isFinite(n); }).sort(function(x, y){ return x - y; });
+  if (!a.length) return null;
+  var m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+function anomalyModal(warnings, onContinue){
+  var dlg = document.getElementById('dlg'), box = document.getElementById('dlgIn');
+  if (!dlg || !box) { onContinue(); return; }
+  box.innerHTML = '<h3>保存前提醒 Check Before Saving</h3>' +
+    '<p style="line-height:1.7">下面几项和平时不太一样，确认没填错就可以继续保存，不会拦你。<br>' +
+    '<span class="en">These look different from usual. If they are correct, save anyway — this never blocks saving.</span></p>' +
+    '<ul style="line-height:1.8;margin:10px 0;padding-left:20px">' +
+    warnings.map(function(w){ return '<li>' + esc(w) + '</li>'; }).join('') + '</ul>' +
+    '<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:16px">' +
+    '<button type="button" class="btn" id="anomBack">返回检查 Go Back &amp; Check</button>' +
+    '<button type="button" class="btn primary" id="anomOk">确认无误，继续保存 Looks Right, Save Anyway</button></div>';
+  document.getElementById('anomBack').onclick = function(){ try { dlg.close(); } catch(e){} };
+  document.getElementById('anomOk').onclick = function(){ try { dlg.close(); } catch(e){} onContinue(); };
+  if (dlg.showModal) dlg.showModal(); else onContinue();
+}
+function deliveryWarnings(deliveryDate, isEdit){
+  var out = [];
+  var d = daysSince(deliveryDate);
+  if (deliveryDate && d >= 1 && !isEdit) out.push('交货日期已经过了 ' + d + ' 天 Delivery date passed ' + d + ' day(s) ago');
+  else if (deliveryDate && d >= -1 && d <= 0 && !isEdit) out.push('交货日期很赶（今天或明天）Delivery date is very rushed (today/tomorrow)');
+  return out;
+}
+function factoryOrderWarnings(fo, cust){
+  var warnings = [];
+  var f = fo.factory;
+  warnings = warnings.concat(deliveryWarnings(val('foDeliveryDate'), !!fo.orderId));
+  var phone = cust ? (custPhone(cust) || custWhatsapp(cust)) : pick(fo.existing || {}, ['phone','customer_phone','whatsapp'], '');
+  if (!phone) warnings.push('客户电话没填 No customer phone filled');
+  if (!s(val('foDeliveryAddress')).trim()) warnings.push('交货地址没填 No delivery address filled');
+  var total = fo.items.reduce(function(sum, it){ return sum + num(it.qty) * num(it.unit_price); }, 0);
+  if (factoryPerms().payment_view && total > 0 && num(val('foDeposit')) <= 0 && !fo.orderId) {
+    warnings.push('订金还没填（0）No deposit recorded yet');
+  }
+  var hist = X.orders.filter(function(o){ return fordFactory(o) === f && o.id !== fo.orderId && o.status !== 'cancelled'; });
+  fo.items.forEach(function(it, idx){
+    var key = it.product_id || s(it.name).trim().toLowerCase();
+    if (!key) return;
+    var prices = [], qtys = [];
+    hist.forEach(function(o){
+      fordItems(o).forEach(function(hi){
+        var hk = hi.product_id || s(hi.name).trim().toLowerCase();
+        var sameCustomer = cust && o.customer_id === cust.id;
+        if (hk !== key && !sameCustomer) return;
+        if (hk === key && num(hi.unit_price) > 0) prices.push(num(hi.unit_price));
+        if (hk === key && num(hi.qty != null ? hi.qty : hi.quantity) > 0) qtys.push(num(hi.qty != null ? hi.qty : hi.quantity));
+      });
+    });
+    var medP = prices.length >= 3 ? medianOf(prices) : null;
+    if (medP && num(it.unit_price) > 0 && Math.abs(num(it.unit_price) - medP) / medP > 0.2) {
+      warnings.push('第' + (idx + 1) + '项「' + (it.name || '') + '」单价 ' + num(it.unit_price) +
+        '，比历史中位价 ' + Math.round(medP * 100) / 100 + ' ' + (num(it.unit_price) > medP ? '高' : '低') +
+        ' 20% 以上 Item ' + (idx + 1) + ' unit price differs from historical median by over 20%');
+    }
+    var medQ = qtys.length >= 3 ? medianOf(qtys) : null;
+    if (medQ && num(it.qty) > medQ * 3) {
+      warnings.push('第' + (idx + 1) + '项「' + (it.name || '') + '」数量 ' + num(it.qty) +
+        '，比历史中位数量 ' + medQ + ' 大 3 倍以上 Item ' + (idx + 1) + ' quantity is over 3x the historical median');
+    }
+  });
+  return warnings;
+}
+function bulkOrderWarnings(){
+  var warnings = [];
+  var phoneEl = document.getElementById('custPhone');
+  var delivEl = document.getElementById('delivDate');
+  var depEl = document.getElementById('deposit');
+  warnings = warnings.concat(deliveryWarnings(delivEl ? delivEl.value : '', false));
+  if (phoneEl && !phoneEl.value.trim()) warnings.push('客户电话没填 No customer phone filled');
+  var blocks = document.querySelectorAll('#itemsWrap .item-block, #itemsWrap > div');
+  var items = [];
+  document.querySelectorAll('[data-f="unit_price"]').forEach(function(inp, idx){
+    var block = inp.closest ? (inp.closest('.item-block') || inp.parentElement.parentElement.parentElement) : null;
+    var get = function(sel){ var el = block ? block.querySelector(sel) : null; return el ? el.value : ''; };
+    var qty = 0;
+    if (block) block.querySelectorAll('[data-size]').forEach(function(si){ qty += num(si.value); });
+    items.push({ style_no:get('[data-f="style_no"]'), category:get('[data-f="category"]'),
+      style:get('[data-f="style"]'), unit_price:num(inp.value), qty:qty, idx:idx });
+  });
+  var total = items.reduce(function(sum, it){ return sum + it.qty * it.unit_price; }, 0);
+  if (can('payment_view') && total > 0 && depEl && num(depEl.value) <= 0) {
+    warnings.push('订金还没填（0）No deposit recorded yet');
+  }
+  items.forEach(function(it){
+    var prices = [], qtys = [];
+    S.orders.forEach(function(o){
+      if (o.status === 'cancelled') return;
+      arr(o.items).forEach(function(hi){
+        var same = (it.style_no && s(hi.style_no).trim().toLowerCase() === s(it.style_no).trim().toLowerCase()) ||
+          (!it.style_no && it.category && hi.category === it.category && hi.style === it.style);
+        if (!same) return;
+        if (num(hi.unit_price) > 0) prices.push(num(hi.unit_price));
+        var q = 0; var sizes = hi.sizes || {};
+        Object.keys(sizes).forEach(function(k){ q += num(sizes[k]); });
+        if (q > 0) qtys.push(q);
+      });
+    });
+    var medP = prices.length >= 3 ? medianOf(prices) : null;
+    if (medP && it.unit_price > 0 && Math.abs(it.unit_price - medP) / medP > 0.2) {
+      warnings.push('第' + (it.idx + 1) + '款单价 ' + it.unit_price + '，比历史中位价 ' +
+        Math.round(medP * 100) / 100 + ' ' + (it.unit_price > medP ? '高' : '低') +
+        ' 20% 以上 Style ' + (it.idx + 1) + ' unit price differs from historical median by over 20%');
+    }
+    var medQ = qtys.length >= 3 ? medianOf(qtys) : null;
+    if (medQ && it.qty > medQ * 3) {
+      warnings.push('第' + (it.idx + 1) + '款数量 ' + it.qty + ' 件，比历史中位数量 ' + medQ +
+        ' 大 3 倍以上 Style ' + (it.idx + 1) + ' quantity is over 3x the historical median');
+    }
+  });
+  return warnings;
+}
 function followupList(){
   var out = [];
   S.orders.forEach(function(o){
@@ -4707,6 +4967,13 @@ function postOrderForm(param){
   if (n && !n.value) n.value = custContact(c) || custName(c);
   if (co && !co.value) co.value = custCompany(c) || (custContact(c) ? custName(c) : '');
   if (ph && !ph.value) ph.value = custPhone(c) || custWhatsapp(c);
+  if (!document.getElementById('bulkPayRisk')) {
+    var riskBox = document.createElement('div');
+    riskBox.id = 'bulkPayRisk'; riskBox.className = 'card'; riskBox.style.marginTop = '14px';
+    riskBox.innerHTML = '<h2>Payment Risk 回款风险</h2>' + paymentRiskLineHTML(c);
+    var form = document.getElementById('ordForm');
+    if (form) form.insertBefore(riskBox, form.firstChild);
+  }
 }
 var origSubmitOrder = submitOrder;
 submitOrder = function(param, dupConfirmed){
@@ -4724,6 +4991,23 @@ submitOrder = function(param, dupConfirmed){
     }
   }
   return r;
+};
+/* 制衣下单保存前异常提醒：只提醒，绝不拦截 */
+var _bulkAnomOk = false;
+var _submitOrderBeforeAnom = submitOrder;
+submitOrder = function(param, dupConfirmed){
+  if (!_bulkAnomOk) {
+    var warnings = [];
+    try { warnings = bulkOrderWarnings(); } catch(e) { warnings = []; }
+    if (warnings.length) {
+      anomalyModal(warnings, function(){
+        _bulkAnomOk = true;
+        try { _submitOrderBeforeAnom(param, dupConfirmed); } finally { _bulkAnomOk = false; }
+      });
+      return;
+    }
+  }
+  return _submitOrderBeforeAnom(param, dupConfirmed);
 };
 /* 制衣订单详情满意度卡 */
 function fillBulkSurveyCard(){
@@ -4828,6 +5112,7 @@ function factoryOrderFormHTML(param){
   } else {
     h += '<p class="muted">还没选客户。No customer selected yet.</p>';
   }
+  if (cust) h += paymentRiskLineHTML(cust);
   if (!isEdit) h += '<div class="fx-actions" style="margin-top:10px"><button type="button" class="btn small" id="foChangeCust">Change Customer 换客户</button></div>';
   h += '</div>';
   var methods = [
@@ -5039,6 +5324,13 @@ function submitFactoryOrder(){
   for (var i = 0; i < fo.items.length; i++) {
     if (!s(fo.items[i].name).trim()) { toast('第 ' + (i + 1) + ' 项还没填产品名称 Item ' + (i + 1) + ' name missing'); return; }
     if (num(fo.items[i].qty) <= 0) { toast('第 ' + (i + 1) + ' 项数量要大于 0 Item ' + (i + 1) + ' quantity must be over 0'); return; }
+  }
+  if (!fo._anomConfirmed) {
+    var warnings = factoryOrderWarnings(fo, cust);
+    if (warnings.length) {
+      anomalyModal(warnings, function(){ fo._anomConfirmed = true; submitFactoryOrder(); });
+      return;
+    }
   }
   var btn = $('foSubmit');
   if (btn) { btn.disabled = true; btn.textContent = 'Saving 保存中…'; }
@@ -5833,6 +6125,7 @@ function crmHTML(){
     (cp.create ? '<button type="button" class="btn primary" id="crmAdd" style="flex:1;min-height:52px;font-size:15px;line-height:1.35">＋ Add Customer 添加客户</button>' : '') +
     (cp.export ? '<button type="button" class="btn" id="crmExport" style="flex:1;min-height:52px;font-size:15px;line-height:1.35">Marketing Export 宣传导出</button>' : '') + '</span>');
   h += errorBannerHTML();
+  h += aiReminderCardHTML();
   /* 统计卡 */
   h += '<div class="fx-stats">' +
     '<div class="fx-stat"><div class="n">' + X.customers.length + '</div><div class="t">Total Customers 客户总数</div>' +
@@ -5901,7 +6194,7 @@ function crmHTML(){
     h += '<button type="button" class="fx-row" data-crm-cust="' + esc(c.id) + '"><span class="r1">' +
       '<span class="no">' + esc(custName(c)) + '</span>' +
       (custCompany(c) ? '<span class="cust">' + esc(custCompany(c)) + '</span>' : '') +
-      bizBadgesHTML(c) +
+      bizBadgesHTML(c) + custTagsHTML(c) +
       ((c.status && c.status !== 'active') ? '<span class="status pending">' + esc(custStatusLabel(c.status)) + '</span>' : '') +
       (c.do_not_contact ? '<span class="status" style="background:#c0392b;color:#fff">Do Not Contact 不要联系</span>' : '') +
       '</span><span class="r2">' +
@@ -5918,6 +6211,7 @@ function crmHTML(){
 }
 function bindCrm(){
   bindRetry();
+  bindAiReminderCard();
   var cp = crmPerms();
   var add = $('crmAdd'); if (add) add.onclick = function(){ X.cf = null; go('crmForm', {}); };
   var count = $('crmCount');
@@ -6134,6 +6428,7 @@ function crmCustomerHTML(param){
   var cardPhotos = refsNorm(c.card_photos || c.photos || c.name_card_photos);
   if (cardPhotos.length) h += '<hr class="divider"><b>Shop / Name Card 门店/名片照片</b><div id="ccCardPhotos">' + fileListHTML(cardPhotos) + '</div>';
   if (c.notes || c.remark) h += '<p style="margin-top:10px"><b>Notes 备注：</b>' + esc(c.notes || c.remark) + '</p>';
+  h += custAnalysisBoxHTML(c);
   h += '</div>';
   /* 页签 */
   var tabs = [{ code:'all', en:'All', zh:'全部' }].concat(BIZ_KEYS.map(function(f){
@@ -6211,6 +6506,11 @@ function crmCustomerHTML(param){
 }
 function bindCrmCustomer(param){
   bindRetry();
+  var aiDetail = $('ccAiDetail');
+  if (aiDetail) aiDetail.onclick = function(){
+    if (window.__zptbAiAsk) window.__zptbAiAsk('哪些客户先联系？');
+    else toast('点右下角星星问AI Tap the star to ask AI');
+  };
   $('ccBack').onclick = function(){ go('crm'); };
   var edit = $('ccEdit');
   if (edit) edit.onclick = function(){ X.cf = null; go('crmForm', { id:param.id }); };
@@ -6718,7 +7018,7 @@ loadBootstrap(false);
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.24.11';
+  var ZPTB_PAGE_VERSION = '2026.12.24.12';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
