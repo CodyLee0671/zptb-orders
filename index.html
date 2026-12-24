@@ -6180,7 +6180,7 @@ render = function(){
   renderSyncbar();
   var view = current.view, param = current.param;
   var sb = $('syncbar');
-  if (sb) sb.style.display = (can('view') && !NEW_VIEWS[view]) ? '' : 'none';
+  if (sb) sb.style.display = can('view') ? '' : 'none';
   var isCrmView = (view === 'crm' || view === 'crmCustomer' || view === 'crmForm' || view === 'crmFollowups' || view === 'surveyForm');
   var nz = $('siteNameZh'), ne = $('siteNameEn');
   if (nz && ne) {
@@ -6238,7 +6238,7 @@ loadBootstrap(false);
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.24.4';
+  var ZPTB_PAGE_VERSION = '2026.12.24.5';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
