@@ -6609,6 +6609,8 @@ function applyHash(){
   if (hash === 'crm') { current = { view:'crm', param:null }; return true; }
   if (hash === 'garment') { current = { view:'home', param:null }; return true; }
   if (hash === 'factory' || hash === 'factories') { current = { view:'factorySelect', param:null }; return true; }
+  if (hash === 'hardware-orders') { current = { view:'factoryOrders', param:{ factory:'hardware' } }; return true; }
+  if (hash === 'furniture-orders') { current = { view:'factoryOrders', param:{ factory:'furniture' } }; return true; }
   return false;
 }
 loadFxLocal();
@@ -6624,7 +6626,7 @@ loadBootstrap(false);
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.24.7';
+  var ZPTB_PAGE_VERSION = '2026.12.24.8';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
