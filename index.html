@@ -593,6 +593,24 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
 /* sync buttons keep English on phones, like warehouse/suit */
 @media (max-width:520px){.sync-actions .btn .en{display:inline}}
 </style>
+<style id="zptb-sync-btn-v7">
+/* v7: sync buttons two lines (Chinese / English+count), never truncated */
+.sync-actions,.sync-btn-row{align-items:stretch}
+.sync-actions>.btn,.sync-actions>.sync-btn,.sync-btn-row>.btn,.sync-btn-row>.sync-btn,
+.sync-bar>.sync-btn,.sync-bar>.pull-btn,.sync-bar .sync-actions>.sync-btn{
+  display:flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;
+  flex:1 1 0;min-width:0;white-space:normal;overflow:visible;text-overflow:clip;
+  line-height:1.3;padding:9px 4px;min-height:3.5rem;text-align:center;box-sizing:border-box}
+.sync-actions .en,.sync-btn-row .en,.sync-bar .sync-btn .en,.sync-bar .pull-btn .en{
+  display:block;font-size:12px;font-weight:600;line-height:1.3}
+.sync-btn-zh{display:block;line-height:1.3}
+.sync-btn-en{display:block;font-size:12px;font-weight:600;line-height:1.3}
+.sync-note,.sync-meta,.sync-info{overflow-wrap:break-word}
+@media (max-width:360px){
+  .sync-actions>.btn,.sync-actions>.sync-btn,.sync-btn-row>.btn,.sync-btn-row>.sync-btn,
+  .sync-bar>.sync-btn,.sync-bar>.pull-btn{font-size:13px;padding:8px 2px}
+}
+</style>
 </head>
   <body>
     <div id="authGate">
@@ -919,8 +937,8 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
         '<div class="sync-note"><b>数据先存本机，点「一键上传」别人才能看到。</b><br>Saved on this device first — tap Upload so others can see it. · ' + esc(last) + '</div>' +
         (window.__fxQueueError && window.__fxQueueError() ? '<div class="sync-note" style="color:#c0392b;margin-top:6px">' + esc(window.__fxQueueError()) + '</div>' : '') +
         '<div class="sync-actions">' +
-        '<button class="btn" id="btnPull">↻ 刷新拉取 <span class="en">Refresh</span></button>' +
-        '<button class="btn upload" id="btnPush" ' + (n ? '' : 'disabled') + '>⬆ 一键上传服务器 <span class="en">Upload</span>' + (n ? '（' + n + '）' : '') + '</button>' +
+        '<button class="btn" id="btnPull"><span class="sync-btn-zh">↻ 刷新拉取</span><span class="en sync-btn-en">Refresh</span></button>' +
+        '<button class="btn upload" id="btnPush" ' + (n ? '' : 'disabled') + '><span class="sync-btn-zh">⬆ 一键上传服务器</span><span class="en sync-btn-en">Upload' + (n ? ' (' + n + ')' : '') + '</span></button>' +
         '</div></div>';
       document.getElementById('btnPull').onclick = function(){ pullAll(true); };
       var bp = document.getElementById('btnPush'); if (bp) bp.onclick = function(){ pushAll(); };
@@ -3461,6 +3479,7 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
   .fx-seg{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
   .fx-seg button{flex:1 1 140px;font-size:15px;line-height:1.35;padding:10px 8px}
   .fx-seg button.on{background:#10304f;border-color:#10304f;color:#fff}
+  .fx-opt-custom{margin-top:8px;width:100%}
   @media (prefers-color-scheme:dark){.fx-seg button.on{background:#f5b921;border-color:#f5b921;color:#22303d}}
 </style>
 <script>
@@ -3574,6 +3593,91 @@ var X = { loaded:false, loading:false, error:'', customers:[], products:[], orde
    才逐项传；队列和数据缓存都在 localStorage，刷新/关页面不丢。
    刷新拉取与本机未上传数据合并，未上传的不会被覆盖。 */
 X.queue = []; X.cacheLoaded = false; X.uploading = false;
+/* 五金/家具下拉选项：服务器共享设置（工作台设置→基础资料），刷新拉取
+   时随 bootstrap 下来并缓存本机，没网用缓存/预置继续下单。 */
+function fxOptPair(zh,en){ return { zh:zh, en:en }; }
+var FX_OPTION_FIELDS = {
+  hardware:['category','material','color','surface_treatment','unit'],
+  furniture:['category','board_material','fabric','color','unit']
+};
+var FX_DEFAULT_OPTIONS = {
+  hardware:{
+    category:[fxOptPair('门锁','Door Lock'),fxOptPair('合页','Hinge'),fxOptPair('把手','Handle'),fxOptPair('滑轨','Drawer Slide'),fxOptPair('螺丝','Screw'),fxOptPair('其他','Other')],
+    material:[fxOptPair('铁','Iron'),fxOptPair('钢','Steel'),fxOptPair('不锈钢','Stainless Steel'),fxOptPair('铝合金','Aluminium Alloy'),fxOptPair('铜','Copper'),fxOptPair('塑料','Plastic')],
+    color:[fxOptPair('银色','Silver'),fxOptPair('黑色','Black'),fxOptPair('金色','Gold'),fxOptPair('白色','White'),fxOptPair('灰色','Grey')],
+    surface_treatment:[fxOptPair('喷漆','Spray Paint'),fxOptPair('电镀','Electroplated'),fxOptPair('拉丝','Brushed'),fxOptPair('抛光','Polished'),fxOptPair('镀锌','Galvanized')],
+    unit:[fxOptPair('个','pcs'),fxOptPair('套','set'),fxOptPair('箱','box'),fxOptPair('公斤','kg'),fxOptPair('米','m')]
+  },
+  furniture:{
+    category:[fxOptPair('桌','Table'),fxOptPair('椅','Chair'),fxOptPair('床','Bed'),fxOptPair('柜','Cabinet'),fxOptPair('沙发','Sofa'),fxOptPair('其他','Other')],
+    board_material:[fxOptPair('实木','Solid Wood'),fxOptPair('密度板','MDF'),fxOptPair('刨花板','Particle Board'),fxOptPair('多层板','Plywood'),fxOptPair('金属','Metal'),fxOptPair('玻璃','Glass')],
+    fabric:[fxOptPair('布艺','Fabric'),fxOptPair('皮革','Leather'),fxOptPair('科技布','Tech Fabric'),fxOptPair('无','None')],
+    color:[fxOptPair('原木色','Natural Wood'),fxOptPair('白色','White'),fxOptPair('黑色','Black'),fxOptPair('灰色','Grey'),fxOptPair('胡桃色','Walnut')],
+    unit:[fxOptPair('件','pcs'),fxOptPair('套','set'),fxOptPair('张','piece'),fxOptPair('个','pc')]
+  }
+};
+X.factoryOptions = clone(FX_DEFAULT_OPTIONS);
+function fxNormOptions(raw){
+  if (!raw || typeof raw !== 'object') return null;
+  var out = {};
+  ['hardware','furniture'].forEach(function(f){
+    out[f] = {};
+    FX_OPTION_FIELDS[f].forEach(function(field){
+      var list = raw[f] && raw[f][field];
+      if (!Array.isArray(list)) { out[f][field] = clone(FX_DEFAULT_OPTIONS[f][field]); return; }
+      out[f][field] = list.map(function(o){
+        if (typeof o === 'string') return { zh:o, en:'' };
+        return { zh:s(o && o.zh) || s(o && o.en), en:s(o && o.en) };
+      }).filter(function(o){ return o.zh || o.en; });
+    });
+  });
+  return out;
+}
+function fxOptionsFor(factory, field){
+  var list = X.factoryOptions && X.factoryOptions[factory] && X.factoryOptions[factory][field];
+  return Array.isArray(list) ? list : clone(FX_DEFAULT_OPTIONS[factory][field] || []);
+}
+/* 当前值对上哪个选项：中文、英文、或「中文 English」都认（旧数据
+   单位 pcs 对上「个 pcs」）；对不上返回 null，界面走自定义保留原值。 */
+function fxMatchOption(factory, field, value){
+  var v = s(value).trim(); if (!v) return null;
+  var list = fxOptionsFor(factory, field);
+  for (var i = 0; i < list.length; i++) {
+    var o = list[i];
+    if (v === o.zh || (o.en && v.toLowerCase() === o.en.toLowerCase()) ||
+        v === (o.zh + ' ' + o.en).trim()) return o;
+  }
+  return null;
+}
+function fxOptSelectHTML(factory, field, value, attrs, disabled){
+  var v = s(value).trim();
+  var match = fxMatchOption(factory, field, v);
+  var isCustom = !!v && !match;
+  var h = '<select ' + attrs + (disabled || '') + ' onchange="fxOptToggle(this)">' +
+    '<option value=""' + (!v ? ' selected' : '') + '>— 请选择 Select —</option>';
+  fxOptionsFor(factory, field).forEach(function(o){
+    var label = o.en && o.en !== o.zh ? o.zh + ' ' + o.en : o.zh;
+    h += '<option value="' + esc(o.zh) + '"' + (match && match.zh === o.zh ? ' selected' : '') + '>' + esc(label) + '</option>';
+  });
+  h += '<option value="__custom__"' + (isCustom ? ' selected' : '') + '>自定义 Custom…</option></select>' +
+    '<input type="text" class="fx-opt-custom" data-fx-opt-custom placeholder="自己填 Type your own"' +
+    ' value="' + esc(isCustom ? v : '') + '"' + (disabled || '') +
+    (isCustom ? '' : ' style="display:none"') + '>';
+  return h;
+}
+window.fxOptToggle = function(sel){
+  var inp = sel.parentNode ? sel.parentNode.querySelector('[data-fx-opt-custom]') : null;
+  if (!inp) return;
+  var show = sel.value === '__custom__';
+  inp.style.display = show ? '' : 'none';
+  if (show) inp.focus();
+};
+function fxOptValue(sel){
+  if (!sel) return '';
+  if (sel.value !== '__custom__') return sel.value.trim();
+  var inp = sel.parentNode ? sel.parentNode.querySelector('[data-fx-opt-custom]') : null;
+  return inp ? inp.value.trim() : '';
+}
 function fxUserKey(){ var u = (S.session && S.session.user) || {}; return s(u.username || u.id || 'anon'); }
 function fxCacheKey(){ return 'zptb_fx_cache_v1_' + fxUserKey(); }
 function fxQueueKey(){ return 'zptb_fx_queue_v1_' + fxUserKey(); }
@@ -3585,7 +3689,8 @@ function fxStripLocal(v){
 function saveFxLocal(){
   try {
     localStorage.setItem(fxCacheKey(), JSON.stringify({ customers:X.customers, products:X.products,
-      orders:X.orders, surveys:X.surveys, approvals:X.approvals, stats:X.stats, saved_at:Date.now() }));
+      orders:X.orders, surveys:X.surveys, approvals:X.approvals, stats:X.stats,
+      factoryOptions:X.factoryOptions, saved_at:Date.now() }));
     localStorage.setItem(fxQueueKey(), JSON.stringify(X.queue));
   } catch(e) {
     /* 空间满：至少保队列，缓存丢弃 */
@@ -3602,6 +3707,8 @@ function loadFxLocal(){
     if (c && typeof c === 'object') {
       X.customers = arr(c.customers); X.products = arr(c.products); X.orders = arr(c.orders);
       X.surveys = arr(c.surveys); X.approvals = arr(c.approvals); X.stats = c.stats || {};
+      var cachedOpts = fxNormOptions(c.factoryOptions);
+      if (cachedOpts) X.factoryOptions = cachedOpts;
       X.cacheLoaded = true; X.loaded = true;
     }
   } catch(e){}
@@ -3792,6 +3899,8 @@ function loadBootstrap(force){
       X.customers = arr(j.customers); X.products = arr(j.products);
       X.orders = arr(j.orders); X.surveys = arr(j.surveys);
       X.approvals = arr(j.approvals); X.stats = j.stats || {};
+      var freshOpts = fxNormOptions(j.factory_options);
+      if (freshOpts) X.factoryOptions = freshOpts;
       X.error = ''; X.cacheLoaded = true;
       applyQueueToState();
       X.loaded = true; saveFxLocal();
@@ -4590,24 +4699,26 @@ function blankFoItem(){
   return { product_id:'', name:'', model:'', category:'', spec:'', size:'', material:'', color:'',
     surface_treatment:'', length:'', width:'', height:'', board_material:'', fabric:'',
     custom_requirements:'', needs_installation:false, packaging:'', stock_type:'in_stock',
-    qty:1, unit:'pcs', unit_price:'', delivered_qty:0, remark:'', files:[], save_to_library:false };
+    qty:1, unit:'', unit_price:'', delivered_qty:0, remark:'', files:[], save_to_library:false };
 }
 function foItemFields(f){
-  var fields = [
-    ['name','Product Name 产品名称 *','text'], ['model','Model 型号','text'],
-    ['category','Category 类别','text'], ['spec','Specification 规格','text'],
-    ['size','Size 尺寸','text'], ['material','Material 材质','text'],
-    ['color','Colour 颜色','text'], ['surface_treatment','Surface Treatment 表面处理','text']
-  ];
   if (f === 'furniture') {
-    fields = fields.concat([
+    return [
+      ['name','Product Name 产品名称 *','text'], ['model','Model 型号','text'],
+      ['category','Category 类别','opt'], ['spec','Specification 规格','text'],
       ['length','Length 长','text'], ['width','Width 宽','text'], ['height','Height 高','text'],
-      ['board_material','Board Material 板材','text'], ['fabric','Fabric 面料','text'],
+      ['board_material','Board Material 板材/木材','opt'], ['fabric','Fabric 面料/皮料','opt'],
+      ['color','Colour 颜色','opt'],
       ['custom_requirements','Custom Requirements 定制要求','text']
-    ]);
+    ];
   }
-  if (f === 'hardware') fields.push(['packaging','Packaging 包装','text']);
-  return fields;
+  return [
+    ['name','Product Name 产品名称 *','text'], ['model','Model 型号','text'],
+    ['category','Category 类别','opt'], ['spec','Specification 规格','text'],
+    ['size','Size 尺寸','text'], ['material','Material 材质','opt'],
+    ['color','Colour 颜色','opt'], ['surface_treatment','Surface Treatment 表面处理','opt'],
+    ['packaging','Packaging 包装','text']
+  ];
 }
 function initFo(param){
   var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
@@ -4693,7 +4804,10 @@ function foItemHTML(fo, it, idx){
   h += '<div class="grid" style="margin-top:12px">';
   foItemFields(f).forEach(function(fd){
     h += '<div class="field"><label>' + esc(fd[1]) + '</label>' +
-      '<input type="' + fd[2] + '" data-fo-f="' + fd[0] + '" value="' + esc(it[fd[0]] == null ? '' : it[fd[0]]) + '"></div>';
+      (fd[2] === 'opt'
+        ? fxOptSelectHTML(f, fd[0], it[fd[0]], 'data-fo-f="' + fd[0] + '"')
+        : '<input type="' + fd[2] + '" data-fo-f="' + fd[0] + '" value="' + esc(it[fd[0]] == null ? '' : it[fd[0]]) + '">') +
+      '</div>';
   });
   if (f === 'furniture') {
     h += '<div class="field"><label>Installation 安装</label><label class="fx-check">' +
@@ -4705,7 +4819,7 @@ function foItemHTML(fo, it, idx){
       return '<option value="' + op[0] + '"' + (it.stock_type === op[0] ? ' selected' : '') + '>' + op[1] + '</option>';
     }).join('') + '</select></div>';
   h += '<div class="field"><label>Quantity 数量 *</label><input type="number" min="0" step="0.01" inputmode="decimal" data-fo-f="qty" value="' + esc(it.qty) + '"></div>';
-  h += '<div class="field"><label>Unit 单位</label><input type="text" data-fo-f="unit" value="' + esc(it.unit || 'pcs') + '" placeholder="pcs / set / m"></div>';
+  h += '<div class="field"><label>Unit 单位</label>' + fxOptSelectHTML(f, 'unit', it.unit || '', 'data-fo-f="unit"') + '</div>';
   h += '<div class="field"><label>Unit Price 单价</label><input type="number" min="0" step="0.01" inputmode="decimal" data-fo-f="unit_price" value="' + esc(it.unit_price) + '"></div>';
   h += '<div class="field"><label>Amount 金额</label><div class="fx-amt" data-fo-amount="' + idx + '">—</div></div>';
   h += '<div class="field"><label>Item Remark 本项备注</label><input type="text" data-fo-f="remark" value="' + esc(it.remark || '') + '"></div>';
@@ -4726,7 +4840,8 @@ function collectFo(){
     var it = fo.items[idx]; if (!it) return;
     qsa('[data-fo-f]', box).forEach(function(inp){
       var k = inp.getAttribute('data-fo-f');
-      it[k] = inp.type === 'checkbox' ? inp.checked : inp.value.trim();
+      it[k] = inp.type === 'checkbox' ? inp.checked
+        : (inp.tagName === 'SELECT' ? fxOptValue(inp) : inp.value.trim());
     });
     it.qty = num(it.qty); it.unit_price = num(it.unit_price);
     it.amount = it.qty * it.unit_price;
@@ -4758,8 +4873,11 @@ function renderFoItems(){
   qsa('[data-fo-item]').forEach(function(box){
     var idx = num(box.getAttribute('data-fo-item'));
     qsa('[data-fo-f]', box).forEach(function(inp){
-      inp.oninput = updateFoTotals; inp.onchange = updateFoTotals;
+      inp.oninput = updateFoTotals;
+      if (inp.tagName !== 'SELECT' || !inp.hasAttribute('onchange')) inp.onchange = updateFoTotals;
+      else inp.addEventListener('change', updateFoTotals);
     });
+    qsa('[data-fx-opt-custom]', box).forEach(function(inp){ inp.oninput = updateFoTotals; });
     var sel = box.querySelector('[data-fo-product]');
     if (sel) sel.onchange = function(){
       collectFo();
@@ -5450,6 +5568,10 @@ function productFormHTML(param){
   if (!X.pf || X.pf.key !== key) X.pf = { key:key, factory:f, id:param.productId || '', photos: existing ? refsNorm(existing.photos) : [] };
   var p = existing || {};
   var dis = manage ? '' : ' disabled';
+  function pfOpt(id, label, field, value){
+    return '<div class="field"><label for="' + id + '">' + esc(label) + '</label>' +
+      fxOptSelectHTML(f, field, value, 'id="' + id + '"', dis) + '</div>';
+  }
   var h = '<div class="view-head"><button type="button" class="btn" id="pfBack">← Product Library 产品库</button>' +
     '<h1>' + (isEdit ? (manage ? 'Edit Product 编辑产品' : 'Product 产品') : 'Add Product 新增产品') +
     '<small>' + esc(factName(f)) + '</small></h1></div>';
@@ -5458,22 +5580,25 @@ function productFormHTML(param){
   h += '<form id="pfForm" class="fx-form"><div class="card"><div class="grid">' +
     fxField('pfName', 'Product Name 产品名称 *', 'text', p.name, dis) +
     fxField('pfModel', 'Model 型号', 'text', p.model, dis) +
-    fxField('pfCategory', 'Category 类别', 'text', p.category, dis) +
-    fxField('pfSpec', 'Specification 规格', 'text', p.spec, dis) +
-    fxField('pfSize', 'Size 尺寸', 'text', p.size, dis) +
-    fxField('pfMaterial', 'Material 材质', 'text', p.material, dis) +
-    fxField('pfColor', 'Colour 颜色', 'text', p.color, dis) +
-    fxField('pfSurface', 'Surface Treatment 表面处理', 'text', p.surface_treatment, dis);
+    pfOpt('pfCategory', 'Category 类别', 'category', p.category) +
+    fxField('pfSpec', 'Specification 规格', 'text', p.spec, dis);
+  if (f === 'hardware') {
+    h += fxField('pfSize', 'Size 尺寸', 'text', p.size, dis) +
+      pfOpt('pfMaterial', 'Material 材质', 'material', p.material) +
+      pfOpt('pfColor', 'Colour 颜色', 'color', p.color) +
+      pfOpt('pfSurface', 'Surface Treatment 表面处理', 'surface_treatment', p.surface_treatment) +
+      fxField('pfPackaging', 'Packaging 包装', 'text', p.packaging, dis);
+  }
   if (f === 'furniture') {
     h += fxField('pfLength', 'Length 长', 'text', p.length, dis) +
       fxField('pfWidth', 'Width 宽', 'text', p.width, dis) +
       fxField('pfHeight', 'Height 高', 'text', p.height, dis) +
-      fxField('pfBoard', 'Board Material 板材', 'text', p.board_material, dis) +
-      fxField('pfFabric', 'Fabric 面料', 'text', p.fabric, dis) +
+      pfOpt('pfBoard', 'Board Material 板材/木材', 'board_material', p.board_material) +
+      pfOpt('pfFabric', 'Fabric 面料/皮料', 'fabric', p.fabric) +
+      pfOpt('pfColor', 'Colour 颜色', 'color', p.color) +
       fxField('pfCustomReq', 'Custom Requirements 定制要求', 'text', p.custom_requirements, dis);
   }
-  if (f === 'hardware') h += fxField('pfPackaging', 'Packaging 包装', 'text', p.packaging, dis);
-  h += fxField('pfUnit', 'Unit 单位', 'text', p.unit || 'pcs', dis) +
+  h += pfOpt('pfUnit', 'Unit 单位', 'unit', p.unit || '') +
     fxField('pfRefPrice', 'Reference Price 参考价', 'number', p.reference_price == null ? '' : p.reference_price, 'min="0" step="0.01" inputmode="decimal"' + dis) +
     fxSelect('pfCurrency', 'Currency 币种', CURRENCIES.map(function(c){ return { value:c.code, label:c.label }; }), normCur(p.currency)) +
     fxSelect('pfStockType', 'Stock Type 现货/定制', [
@@ -5520,17 +5645,24 @@ function bindProductForm(param){
   function collectProduct(){
     var product = existing ? clone(existing) : {};
     product.factory = f;
-    product.name = val('pfName'); product.model = val('pfModel'); product.category = val('pfCategory');
-    product.spec = val('pfSpec'); product.size = val('pfSize'); product.material = val('pfMaterial');
-    product.color = val('pfColor'); product.surface_treatment = val('pfSurface');
+    product.name = val('pfName'); product.model = val('pfModel');
+    product.category = fxOptValue($('pfCategory'));
+    product.spec = val('pfSpec');
+    product.color = fxOptValue($('pfColor'));
+    if (f === 'hardware') {
+      product.size = val('pfSize');
+      product.material = fxOptValue($('pfMaterial'));
+      product.surface_treatment = fxOptValue($('pfSurface'));
+      product.packaging = val('pfPackaging');
+    }
     if (f === 'furniture') {
       product.length = val('pfLength'); product.width = val('pfWidth'); product.height = val('pfHeight');
-      product.board_material = val('pfBoard'); product.fabric = val('pfFabric');
+      product.board_material = fxOptValue($('pfBoard'));
+      product.fabric = fxOptValue($('pfFabric'));
       product.custom_requirements = val('pfCustomReq');
       product.needs_installation = checked('pfInstall');
     }
-    if (f === 'hardware') product.packaging = val('pfPackaging');
-    product.unit = val('pfUnit') || 'pcs';
+    product.unit = fxOptValue($('pfUnit'));
     product.reference_price = val('pfRefPrice') === '' ? null : num(val('pfRefPrice'));
     product.currency = val('pfCurrency');
     product.stock_type = val('pfStockType');
@@ -6492,7 +6624,7 @@ loadBootstrap(false);
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.24.6';
+  var ZPTB_PAGE_VERSION = '2026.12.24.7';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
