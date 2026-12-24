@@ -3158,7 +3158,7 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
       var code = params.get('code');
       if (code) {
         authBusy = true;
-        history.replaceState(null, '', location.pathname);
+        history.replaceState(null, '', location.pathname + location.hash);
         renderWho(); renderSyncbar(); render();
         exchangeCode(code).then(function(){
           authBusy = false;
@@ -6236,7 +6236,7 @@ loadBootstrap(false);
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.24.1';
+  var ZPTB_PAGE_VERSION = '2026.12.24.2';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
