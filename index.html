@@ -3480,6 +3480,11 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
   .fx-seg button{flex:1 1 140px;font-size:15px;line-height:1.35;padding:10px 8px}
   .fx-seg button.on{background:#10304f;border-color:#10304f;color:#fff}
   .fx-opt-custom{margin-top:8px;width:100%}
+  .fx-attach-btn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+    width:100%;min-height:56px;padding:12px;border-radius:12px;border:2px dashed #f5b921;
+    background:rgba(245,185,33,.12);color:var(--ink);font-size:16px;font-weight:800;cursor:pointer;text-align:center}
+  .fx-attach-btn small{font-size:12.5px;font-weight:600;color:var(--ink2);line-height:1.5}
+  .fx-attach-input{position:absolute;width:1px;height:1px;opacity:0;overflow:hidden}
   @media (prefers-color-scheme:dark){.fx-seg button.on{background:#f5b921;border-color:#f5b921;color:#22303d}}
 </style>
 <script>
@@ -4774,12 +4779,15 @@ function factoryOrderFormHTML(param){
       ? fxField('foDeposit', 'Deposit Paid 订金已付', 'number', o.deposit == null ? 0 : o.deposit, 'min="0" step="0.01" inputmode="decimal"')
       : '<input type="hidden" id="foDeposit" value="' + esc(o.deposit || 0) + '">') +
     fxField('foResponsible', 'Responsible Clerk 负责文员', 'text', pick(o, ['responsible_clerk','assigned_to','created_by'], myName())) +
-    '</div>' + fxTextarea('foRemark', 'Remark 备注', o.remark || '') +
-    '<div class="field" style="margin-top:10px"><label>Order Attachments 订单附件（图纸/照片/文件）</label>' +
-    '<input type="file" id="foAttachInput" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip">' +
-    '<div id="foAttachList">' + fileListHTML(fo.attachments, 'data-fo-attach-remove') + '</div></div></div>';
+    '</div>' + fxTextarea('foRemark', 'Remark 备注', o.remark || '') + '</div>';
   h += '<div id="foItems"></div>';
   h += '<button type="button" class="btn block" id="foAddItem">＋ Add Item 再加一项</button>';
+  h += '<div class="card" style="margin-top:14px"><h2>Attachments 订单附件</h2>' +
+    '<label class="fx-attach-btn" for="foAttachInput">📷 添加附件图片/文件 Add Photos / Files' +
+    '<small>图纸、样品照片都可以，手机可拍照或选相册，可多张；先存本机，点「一键上传服务器」才传，每份不超过 10MB<br>' +
+    'Drawings and sample photos welcome — take a photo or pick from album, multiple allowed. Saved on this device first, sent on Upload, max 10MB each.</small></label>' +
+    '<input type="file" class="fx-attach-input" id="foAttachInput" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip">' +
+    '<div id="foAttachList" style="margin-top:10px">' + fileListHTML(fo.attachments, 'data-fo-attach-remove') + '</div></div>';
   h += '<div class="card" style="margin-top:14px"><h2>Totals 合计</h2><div class="totals" id="foTotals"></div></div>';
   if (isEdit) {
     h += '<div class="card"><h2>Edit Reason 修改原因</h2>' +
@@ -4824,9 +4832,11 @@ function foItemHTML(fo, it, idx){
   h += '<div class="field"><label>Amount 金额</label><div class="fx-amt" data-fo-amount="' + idx + '">—</div></div>';
   h += '<div class="field"><label>Item Remark 本项备注</label><input type="text" data-fo-f="remark" value="' + esc(it.remark || '') + '"></div>';
   h += '</div>';
-  h += '<div class="field" style="margin-top:10px"><label>Drawings / Photos 图纸/照片</label>' +
-    '<input type="file" data-fo-files="' + idx + '" multiple accept="image/*,.pdf,.doc,.docx,.zip">' +
-    '<div data-fo-filelist="' + idx + '">' + fileListHTML(it.files, 'data-fo-file-remove') + '</div></div>';
+  h += '<div class="field" style="margin-top:10px"><label>Drawings / Photos 本项图纸/照片</label>' +
+    '<label class="fx-attach-btn" for="foItemFiles' + idx + '">📷 添加本项图片/图纸 Add Item Photos / Drawings' +
+    '<small>拍照或选相册，可多张，先存本机点上传才传 Take a photo or pick from album; saved on device, sent on Upload</small></label>' +
+    '<input type="file" class="fx-attach-input" id="foItemFiles' + idx + '" data-fo-files="' + idx + '" multiple accept="image/*,.pdf,.doc,.docx,.zip">' +
+    '<div data-fo-filelist="' + idx + '" style="margin-top:10px">' + fileListHTML(it.files, 'data-fo-file-remove') + '</div></div>';
   if (factoryPerms().product_manage) {
     h += '<label class="fx-check"><input type="checkbox" data-fo-f="save_to_library"' + (it.save_to_library ? ' checked' : '') + '>' +
       '<span>Save to Product Library 保存到产品库</span></label>';
@@ -5189,8 +5199,10 @@ function factoryOrderDetailHTML(param){
   h += '</div>';
 
   /* 附件 */
-  h += '<div class="card"><h2>Attachments 附件</h2><div id="fodAttachList">' + fileListHTML(o.attachments) + '</div>' +
-    (canEdit ? '<div style="margin-top:10px"><input type="file" id="fodAttachInput" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip"><p class="muted">选文件后先存本机，点「一键上传服务器」才传。Files are saved on this device first; tap Upload to send.</p></div>' : '') + '</div>';
+  h += '<div class="card"><h2>Attachments 订单附件</h2><div id="fodAttachList">' + fileListHTML(o.attachments) + '</div>' +
+    (canEdit ? '<div style="margin-top:10px"><label class="fx-attach-btn" for="fodAttachInput">📷 添加附件图片/文件 Add Photos / Files' +
+      '<small>图纸、样品照片，拍照或选相册，可多张；先存本机，点「一键上传服务器」才传<br>Drawings and sample photos — camera or album, multiple allowed; saved on device, sent on Upload.</small></label>' +
+      '<input type="file" class="fx-attach-input" id="fodAttachInput" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip"></div>' : '') + '</div>';
 
   /* 付款 */
   if (fp.payment_view) {
@@ -6626,7 +6638,7 @@ loadBootstrap(false);
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.24.8';
+  var ZPTB_PAGE_VERSION = '2026.12.24.9';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
