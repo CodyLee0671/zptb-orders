@@ -11,7 +11,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <link rel="icon" href="data:," />
-    <title>大货订单</title>
+    <title>订单下单 · ZPTB</title>
     <script>
       /* 未登录（本机没有会话、也不是从工作台带 ?code= 跳回）时，只显示 logo+站名跳转页并跳工作台登录 */
       (function(){
@@ -908,7 +908,7 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
         return r;
       });
     }
-    function dirtyCount(){ var n=0; S.orders.forEach(function(o){ if (o._dirty) n++; }); S.customers.forEach(function(c){ if (c._dirty) n++; }); return n; }
+    function dirtyCount(){ var n=0; S.orders.forEach(function(o){ if (o._dirty) n++; }); S.customers.forEach(function(c){ if (c._dirty) n++; }); if (window.__fxPendingCount) n += window.__fxPendingCount(); return n; }
 
     function renderSyncbar(){
       var el = document.getElementById('syncbar');
@@ -917,6 +917,7 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
       var last = S.meta.lastPull ? ('上次拉取 Last pull ' + new Date(S.meta.lastPull).toLocaleString()) : '尚未拉取 Not pulled yet';
       el.innerHTML = '<div class="sync-card">' +
         '<div class="sync-note"><b>数据先存本机，点「一键上传」别人才能看到。</b><br>Saved on this device first — tap Upload so others can see it. · ' + esc(last) + '</div>' +
+        (window.__fxQueueError && window.__fxQueueError() ? '<div class="sync-note" style="color:#c0392b;margin-top:6px">' + esc(window.__fxQueueError()) + '</div>' : '') +
         '<div class="sync-actions">' +
         '<button class="btn" id="btnPull">↻ 刷新拉取 <span class="en">Refresh</span></button>' +
         '<button class="btn upload" id="btnPush" ' + (n ? '' : 'disabled') + '>⬆ 一键上传服务器 <span class="en">Upload</span>' + (n ? '（' + n + '）' : '') + '</button>' +
@@ -964,17 +965,18 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
       ['bulk_orders','customers','warehouse_sessions'].forEach(function(t){ delete S.meta['since_' + t]; });
       S.meta.whEpoch = 0;
       saveOrders(); saveCustomers(); saveStock(); saveWh(); saveMeta();
+      try { Object.keys(localStorage).forEach(function(k){ if (k.indexOf('zptb_fx_') === 0) localStorage.removeItem(k); }); } catch(e){}
     }
 
-    function pushAll(){
-      if (!S.session) { toast('未登录：数据只存在本机，请先去工作台登录 Not logged in'); return; }
+    function pushAll(silent){
+      if (!S.session) { if (!silent) toast('未登录：数据只存在本机，请先去工作台登录 Not logged in'); return Promise.resolve(false); }
       var rows = [];
       S.orders.forEach(function(o){ if (o._dirty) rows.push({ table:'bulk_orders', id:o.id, data:stripDirty(o), updated_at:o.updated_at }); });
       S.customers.forEach(function(c){ if (c._dirty) rows.push({ table:'customers', id:c.id, data:stripDirty(c), updated_at:c.updated_at }); });
-      if (!rows.length) { toast('没有待上传的数据 Nothing to upload'); renderSyncbar(); return; }
+      if (!rows.length) { if (!silent) toast('没有待上传的数据 Nothing to upload'); renderSyncbar(); return Promise.resolve(true); }
       /* 服务器 /api/sync/push 只认 changes 字段（仓储/采购/西装三站都是这个格式）；
          之前误发 rows，服务器一律回 400，页面却只提示「检查网络」，拉取正常、上传永远失败。 */
-      apiFetch('/api/sync/push', { method:'POST', body: JSON.stringify({ changes: rows }) })
+      return apiFetch('/api/sync/push', { method:'POST', body: JSON.stringify({ changes: rows }) })
         .then(function(r){ return r.json().catch(function(){ return {}; }).then(function(j){ return { ok:r.ok, status:r.status, j:j }; }); })
         .then(function(res){
           if (!res.ok) {
@@ -985,7 +987,7 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
             else if (j.detail) why = String(j.detail);
             else if (j.error) why = String(j.error);
             toast(why ? ('上传失败：' + why + ' Upload failed') : '上传失败，请检查网络后重试 Upload failed');
-            return;
+            return false;
           }
           /* skipped_deleted 是 [{table, id}] 对象数组，不是 id 数组，按 id 比对 */
           var skippedIds = ((res.j && res.j.skipped_deleted) || []).map(function(s){ return (s && typeof s === 'object') ? s.id : s; });
@@ -995,10 +997,11 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
               (rec.payments || []).forEach(function(pay){ delete pay._local; }); } });
           });
           saveOrders(); saveCustomers(); renderSyncbar();
-          toast('上传完成 Uploaded');
+          if (!silent) toast('上传完成 Uploaded');
           if (current.view === 'home') render();
+          return true;
         })
-        .catch(function(){ toast('上传失败，请检查网络后重试 Upload failed'); });
+        .catch(function(){ toast('上传失败，请检查网络后重试 Upload failed'); return false; });
     }
     /* 上传给服务器的数据不带任何下划线开头的本机标记（_dirty、_everSynced） */
     function stripDirty(rec){
@@ -3456,7 +3459,7 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
     color:var(--ink);border-radius:10px;padding:12px 14px;margin-bottom:8px}
   .fx-dlg-row:hover{border-color:#f5b921}
   .fx-seg{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
-  .fx-seg button{flex:1 1 140px}
+  .fx-seg button{flex:1 1 140px;font-size:15px;line-height:1.35;padding:10px 8px}
   .fx-seg button.on{background:#10304f;border-color:#10304f;color:#fff}
   @media (prefers-color-scheme:dark){.fx-seg button.on{background:#f5b921;border-color:#f5b921;color:#22303d}}
 </style>
@@ -3566,6 +3569,182 @@ var X = { loaded:false, loading:false, error:'', customers:[], products:[], orde
   imgCache:{}, crmFilters:{ q:'', factory:'', area:'', type:'', status:'', sortNps:false },
   apprFilter:'all', lowOpenId:'', fo:null, cf:null, pf:null, sf:null, pickState:{ key:'', q:'' } };
 
+/* ================= offline-first queue 本机队列 =================
+   CRM / 五金 / 家具所有写操作先存本机立即生效，点「一键上传服务器」
+   才逐项传；队列和数据缓存都在 localStorage，刷新/关页面不丢。
+   刷新拉取与本机未上传数据合并，未上传的不会被覆盖。 */
+X.queue = []; X.cacheLoaded = false; X.uploading = false;
+function fxUserKey(){ var u = (S.session && S.session.user) || {}; return s(u.username || u.id || 'anon'); }
+function fxCacheKey(){ return 'zptb_fx_cache_v1_' + fxUserKey(); }
+function fxQueueKey(){ return 'zptb_fx_queue_v1_' + fxUserKey(); }
+function fxStripLocal(v){
+  if (Array.isArray(v)) return v.map(fxStripLocal);
+  if (v && typeof v === 'object') { var c = {}; for (var k in v) { if (k === '_pending_payload') continue; c[k] = fxStripLocal(v[k]); } return c; }
+  return v;
+}
+function saveFxLocal(){
+  try {
+    localStorage.setItem(fxCacheKey(), JSON.stringify({ customers:X.customers, products:X.products,
+      orders:X.orders, surveys:X.surveys, approvals:X.approvals, stats:X.stats, saved_at:Date.now() }));
+    localStorage.setItem(fxQueueKey(), JSON.stringify(X.queue));
+  } catch(e) {
+    /* 空间满：至少保队列，缓存丢弃 */
+    try { localStorage.setItem(fxQueueKey(), JSON.stringify(X.queue)); } catch(e2){}
+    toast('本机存储空间不足，照片可能存不下，请先上传一次 Device storage full — please upload first');
+  }
+  if (typeof renderSyncbar === 'function') renderSyncbar();
+}
+function loadFxLocal(){
+  try {
+    var q = JSON.parse(localStorage.getItem(fxQueueKey()) || '[]');
+    if (Array.isArray(q)) X.queue = q;
+    var c = JSON.parse(localStorage.getItem(fxCacheKey()) || 'null');
+    if (c && typeof c === 'object') {
+      X.customers = arr(c.customers); X.products = arr(c.products); X.orders = arr(c.orders);
+      X.surveys = arr(c.surveys); X.approvals = arr(c.approvals); X.stats = c.stats || {};
+      X.cacheLoaded = true; X.loaded = true;
+    }
+  } catch(e){}
+}
+window.__fxPendingCount = function(){ return X.queue.length; };
+window.__fxQueueError = function(){
+  var bad = X.queue.filter(function(o){ return o.error; })[0];
+  return bad ? ('待上传失败：' + bad.label + ' — ' + bad.error + '（数据还在本机，改好后再点一键上传） Upload failed: ' + bad.label + ' — data kept on this device, fix and tap Upload again') : '';
+};
+function fxListFor(entity){
+  return entity === 'customer' ? X.customers : entity === 'product' ? X.products :
+    entity === 'order' ? X.orders : entity === 'survey' ? X.surveys : null;
+}
+function fxUpsertLocal(entity, obj){
+  var list = fxListFor(entity); if (!list || !obj || !obj.id) return obj;
+  var copy = clone(obj); copy._pendingUpload = true;
+  for (var i = 0; i < list.length; i++) if (list[i].id === copy.id) { list[i] = copy; return copy; }
+  list.unshift(copy); return copy;
+}
+function fxExtractFiles(v, files){
+  if (Array.isArray(v)) { v.forEach(function(x){ fxExtractFiles(x, files); }); return; }
+  if (v && typeof v === 'object') {
+    if (v._pending_payload) {
+      var cid = v._pending_payload.client_id;
+      files[cid] = v._pending_payload;
+      v._file_client_id = cid;
+      delete v._pending_payload;
+      delete v.data;
+    }
+    for (var k in v) fxExtractFiles(v[k], files);
+  }
+}
+function enqueueFx(op){
+  op.qid = op.qid || uid(); op.created_at = op.created_at || Date.now(); op.error = '';
+  op.files = op.files || {};
+  fxExtractFiles(op.body, op.files);
+  if (op.coalesceKey) {
+    for (var i = 0; i < X.queue.length; i++) {
+      var old = X.queue[i];
+      if (old.coalesceKey === op.coalesceKey) {
+        /* 还没上传过的新建 + 后续修改合并成一次新建，保留原顺序 */
+        if (old.method === 'POST' && op.method === 'PATCH' && op.entity) {
+          old.body = op.body; old.label = op.label;
+          for (var cid in op.files) old.files[cid] = op.files[cid];
+          old.error = ''; saveFxLocal(); return old;
+        }
+        old.method = op.method; old.path = op.path; old.body = op.body; old.label = op.label;
+        for (var cid2 in op.files) old.files[cid2] = op.files[cid2];
+        old.error = ''; saveFxLocal(); return old;
+      }
+    }
+  }
+  X.queue.push(op); saveFxLocal(); return op;
+}
+function applyQueueToState(){
+  X.queue.forEach(function(op){
+    if (op.entity && op.body) {
+      var obj = op.body[op.entity] || op.body.customer || op.body.product || op.body.order || op.body.survey;
+      if (obj && obj.id) {
+        var list = fxListFor(op.entity);
+        var found = null;
+        if (list) list.forEach(function(x){ if (x.id === obj.id) found = x; });
+        if (found) { for (var k in obj) found[k] = clone(obj[k]); found._pendingUpload = true; }
+        else fxUpsertLocal(op.entity, obj);
+      }
+    } else if (op.kind === 'payment' && op.body && op.body.payment) {
+      var o = fordById(op.entityId);
+      if (o) { o.payments = arr(o.payments); if (!o.payments.some(function(p){ return p.id === op.body.payment.id; })) o.payments.push(clone(op.body.payment)); o._pendingUpload = true; }
+    } else if (op.kind === 'approval_request' && op.placeholder) {
+      if (!X.approvals.some(function(a){ return a.id === op.placeholder.id; })) X.approvals.unshift(clone(op.placeholder));
+    } else if (op.kind === 'approval_decide') {
+      X.approvals.forEach(function(a){ if (a.id === op.entityId) a.status = op.body && op.body.approve ? 'approved' : 'rejected'; });
+    }
+  });
+}
+function fxReplaceFileRefs(v, uploaded){
+  if (Array.isArray(v)) return v.map(function(x){ return fxReplaceFileRefs(x, uploaded); });
+  if (v && typeof v === 'object') {
+    if (v._file_client_id && uploaded[v._file_client_id]) return clone(uploaded[v._file_client_id]);
+    var c = {};
+    for (var k in v) { if (k.charAt(0) === '_') continue; c[k] = fxReplaceFileRefs(v[k], uploaded); }
+    return c;
+  }
+  return v;
+}
+function fxUpdateLocalFileRefs(uploaded){
+  function walk(v){
+    if (Array.isArray(v)) { v.forEach(walk); return; }
+    if (v && typeof v === 'object') {
+      if (v.key && s(v.key).indexOf('local:') === 0) {
+        var cid = s(v.key).slice(6);
+        if (uploaded[cid]) { var r = uploaded[cid]; v.key = r.key; v.name = r.name; v.content_type = r.content_type; v.size = r.size; delete v._pending_payload; delete v._file_client_id; delete v.data; }
+      }
+      for (var k in v) walk(v[k]);
+    }
+  }
+  [X.customers, X.products, X.orders, X.surveys].forEach(walk);
+}
+function fxUploadOne(op){
+  var uploaded = {};
+  var cids = Object.keys(op.files || {});
+  function step(i){
+    if (i >= cids.length) {
+      var body = fxReplaceFileRefs(clone(op.body), uploaded);
+      return apiJSON(op.path, op.method, body).then(function(res){
+        if (res.ok || res.status === 202) { fxUpdateLocalFileRefs(uploaded); return { ok:true, res:res }; }
+        return { ok:false, res:res, error:errText(res, '服务器拒绝 Server rejected') };
+      });
+    }
+    var payload = op.files[cids[i]];
+    return apiJSON('/api/files', 'POST', payload).then(function(res){
+      if (!res.ok || !res.j || !res.j.key) return { ok:false, res:res, error:errText(res, '照片上传失败 Photo upload failed') };
+      uploaded[cids[i]] = { key:res.j.key, name:payload.name, content_type:payload.content_type, size:payload.size };
+      return step(i + 1);
+    });
+  }
+  return step(0).catch(function(){ return { ok:false, error:'网络不通，请检查网络后重试 No connection — check network and retry' }; });
+}
+function fxUploadQueue(){
+  if (X.uploading) return Promise.resolve(false);
+  if (!X.queue.length) return Promise.resolve(true);
+  X.uploading = true;
+  var done = 0;
+  function next(){
+    if (!X.queue.length) {
+      X.uploading = false; saveFxLocal();
+      return loadBootstrap(true).then(function(){ render(); return true; });
+    }
+    var op = X.queue[0];
+    return fxUploadOne(op).then(function(r){
+      if (r.ok) {
+        X.queue.shift(); done++; saveFxLocal();
+        return next();
+      }
+      op.error = r.error || '上传失败 Upload failed';
+      X.uploading = false; saveFxLocal(); render();
+      toast('上传停在「' + op.label + '」：' + op.error + '。数据还在本机，没丢。 Upload stopped at ' + op.label + ' — data kept on this device.');
+      return false;
+    });
+  }
+  return next();
+}
+
 function apiJSON(path, method, body){
   var opts = { method: method || 'GET' };
   if (body !== undefined) opts.body = JSON.stringify(body);
@@ -3601,8 +3780,9 @@ function afterBootstrap(first){
 }
 function loadBootstrap(force){
   if (!S.session || X.loading) return Promise.resolve();
-  if (X.loaded && !force) return Promise.resolve();
   if (!hasAnyNewAccess()) { X.loaded = true; return Promise.resolve(); }
+  if (!force && X.cacheLoaded) { X.loaded = true; return Promise.resolve(); }
+  if (!force && X.loaded) return Promise.resolve();
   var first = !X.loaded || !!X.error;
   X.loading = true;
   return apiJSON('/api/crm/bootstrap').then(function(res){
@@ -3612,15 +3792,21 @@ function loadBootstrap(force){
       X.customers = arr(j.customers); X.products = arr(j.products);
       X.orders = arr(j.orders); X.surveys = arr(j.surveys);
       X.approvals = arr(j.approvals); X.stats = j.stats || {};
-      X.error = '';
+      X.error = ''; X.cacheLoaded = true;
+      applyQueueToState();
+      X.loaded = true; saveFxLocal();
     } else {
-      X.error = errText(res, '客户/工厂数据加载失败 Failed to load customer & factory data');
+      X.error = X.cacheLoaded
+        ? '没拉到服务器数据，正在看本机缓存；未上传的数据还在。点「刷新拉取」重试。 Offline — showing data saved on this device. Tap Refresh to retry.'
+        : errText(res, '客户/工厂数据加载失败，请检查网络后点刷新拉取 Failed to load — check connection and tap Refresh');
+      X.loaded = true;
     }
-    X.loaded = true;
     afterBootstrap(first);
   }).catch(function(){
     X.loading = false; X.loaded = true;
-    X.error = '客户/工厂数据加载失败，请检查网络 Failed to load — check your connection';
+    X.error = X.cacheLoaded
+      ? '没网，正在看本机缓存，可以继续录入；有网后点「一键上传服务器」。 Offline — showing data on this device, you can keep entering data. Tap Upload when back online.'
+      : '没网且本机还没有缓存数据，请连网后点「刷新拉取」。 Offline with no saved data on this device yet — connect and tap Refresh.';
     afterBootstrap(first);
   });
 }
@@ -3630,7 +3816,7 @@ function fetchApprovals(){
     if (res.ok) {
       var j = res.j || {};
       var list = arr(j.approvals || j.rows || (Array.isArray(j) ? j : []));
-      if (list.length || !X.approvals.length) X.approvals = list;
+      X.approvals = list; applyQueueToState(); saveFxLocal();
       if (current.view === 'approvalsAll' || current.view === 'factorySelect') render();
     }
   }).catch(function(){});
@@ -3810,22 +3996,38 @@ function pendingNewApprovals(){
 function refNorm(x){
   if (!x) return null;
   if (typeof x === 'string') return { key:x, name:x.split('/').pop() || 'File', content_type:'', size:0 };
-  return { key: x.key || x.file_key || '', name: x.name || x.file_name || 'File',
+  var r = { key: x.key || x.file_key || '', name: x.name || x.file_name || 'File',
     content_type: x.content_type || x.type || '', size: x.size || 0, url: x.url || '', data: x.data || '' };
+  if (x._pending_payload) r._pending_payload = x._pending_payload;
+  if (x._file_client_id) r._file_client_id = x._file_client_id;
+  return r;
 }
 function refsNorm(list){ return arr(list).map(refNorm).filter(Boolean); }
 function isImageRef(ref){ return /image\//.test(ref.content_type || '') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(ref.name || ''); }
 function uploadFx(file, site){
   if (!file) return Promise.resolve(null);
-  if (file.size > 10 * 1024 * 1024) { toast('文件超过 10MB File over 10MB'); return Promise.resolve(null); }
-  return readFileBase64(file).then(function(b64){
-    return apiJSON('/api/files', 'POST', { site: site, name: file.name,
-      content_type: file.type || 'application/octet-stream', data_base64: b64, size: file.size });
-  }).then(function(res){
-    if (res.ok && res.j && res.j.key) return { key: res.j.key, name: file.name, content_type: file.type || '', size: file.size };
-    toast(errText(res, '文件上传失败 File upload failed'));
-    return null;
-  }).catch(function(){ toast('文件上传失败，请检查网络 File upload failed'); return null; });
+  if (file.size > 10 * 1024 * 1024) { toast('文件超过 10MB，请换小一点的文件 File over 10MB'); return Promise.resolve(null); }
+  var cid = uid();
+  function done(b64, type, size){
+    return { key:'local:' + cid, name:file.name, content_type:type || file.type || '', size:size || file.size,
+      data:'data:' + (type || file.type || 'application/octet-stream') + ';base64,' + b64,
+      _pending_payload:{ client_id:cid, site:site, name:file.name,
+        content_type:type || file.type || 'application/octet-stream', data_base64:b64, size:size || file.size } };
+  }
+  /* 照片先在本机压缩再存队列，赞比亚网络慢也传得动、本机也存得下 */
+  if (/^image\//.test(file.type || '') && file.size > 350 * 1024 && window.createImageBitmap) {
+    return createImageBitmap(file).then(function(bmp){
+      var scale = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      var cv = document.createElement('canvas');
+      cv.width = Math.round(bmp.width * scale); cv.height = Math.round(bmp.height * scale);
+      cv.getContext('2d').drawImage(bmp, 0, 0, cv.width, cv.height);
+      var url = cv.toDataURL('image/jpeg', 0.82);
+      var b64 = url.split(',')[1] || '';
+      return done(b64, 'image/jpeg', Math.round(b64.length * 3 / 4));
+    }).catch(function(){ return readFileBase64(file).then(function(b64){ return done(b64); }); });
+  }
+  return readFileBase64(file).then(function(b64){ return done(b64); })
+    .catch(function(){ toast('文件读取失败 File read failed'); return null; });
 }
 function uploadMany(files, site){
   var list = Array.prototype.slice.call(files || []);
@@ -4077,8 +4279,8 @@ function postGarmentHome(){
   var appr = $('eAppr'); if (appr) appr.remove();
   var head = document.createElement('div');
   head.className = 'view-head';
-  head.innerHTML = '<button type="button" class="btn" id="fxBackSelect">← Select Factory 选择工厂</button>' +
-    '<h1>Garment Factory 制衣工厂<small>BULK GARMENT ORDERS 制衣大货订单</small></h1>';
+  head.innerHTML = '<button type="button" class="btn" id="fxBackSelect">← 选择工厂 Select Factory</button>' +
+    '<h1>Garment Factory 制衣厂<small>BULK GARMENT ORDERS 制衣大货订单</small></h1>';
   v.insertBefore(head, v.firstChild);
   $('fxBackSelect').onclick = function(){ go('factorySelect'); };
   if (canSuitView()) {
@@ -4102,7 +4304,7 @@ function postGarmentHome(){
 function factoryHomeHTML(param){
   var f = param && param.factory === 'furniture' ? 'furniture' : 'hardware';
   if (!canFactory(f, 'view')) return noAccessFx('factorySelect');
-  var h = headHTML('factorySelect', '选择工厂 Factories', factName(f), f === 'hardware' ? 'HARDWARE ORDERS 五金订单' : 'FURNITURE ORDERS 家具订单');
+  var h = headHTML('factorySelect', '选择工厂 Select Factory', factName(f), f === 'hardware' ? 'HARDWARE ORDERS 五金订单' : 'FURNITURE ORDERS 家具订单');
   h += errorBannerHTML();
   h += '<div class="entries">';
   if (canFactory(f, 'create')) {
@@ -4159,14 +4361,25 @@ function bindFactoryOrderRows(root){
 
 /* ================= customer create (shared, duplicate handling) ================= */
 function saveCustomerFlow(data, existingId, onDone, onUseExisting, force){
-  var path = existingId ? '/api/crm/customers/' + encodeURIComponent(existingId) : '/api/crm/customers';
-  var method = existingId ? 'PATCH' : 'POST';
-  return apiJSON(path, method, { customer: data, force: !!force }).then(function(res){
-    if (res.status === 409 && res.j && arr(res.j.duplicates).length) {
-      var dups = res.j.duplicates;
+  data = clone(data);
+  if (!existingId && !data.id) data.id = uid();
+  if (existingId) data.id = existingId;
+  data.updated_at = Date.now();
+  if (!data.created_at) data.created_at = Date.now();
+  /* 本机先查重复：电话/WhatsApp 相同，或名字+公司相同 */
+  if (!existingId && !force) {
+    var pk = phoneKey(data.phone || data.whatsapp);
+    var dups = X.customers.filter(function(c){
+      if (c.id === data.id) return false;
+      var cpk = phoneKey(custPhone(c) || custWhatsapp(c));
+      if (pk && cpk && pk === cpk) return true;
+      return s(custName(c)).trim().toLowerCase() === s(data.name).trim().toLowerCase() &&
+        s(custCompany(c)).trim().toLowerCase() === s(data.company).trim().toLowerCase() && s(data.company).trim();
+    });
+    if (dups.length) {
       var h = '<h3>Possible Duplicate Customer 可能已有这个客户</h3>' +
-        '<p style="line-height:1.7">系统里已有电话/名字相近的客户。点一个直接用已有客户，或确认是新客户再强制新建。<br>' +
-        '<span class="en">A similar customer already exists. Tap one to use it, or force-create a new customer.</span></p>';
+        '<p style="line-height:1.7">本机已有电话或名字相近的客户。点一个直接用已有客户，或确认是新客户再强制新建。<br>' +
+        '<span class="en">A similar customer already exists on this device. Tap one to use it, or force-create a new customer.</span></p>';
       dups.forEach(function(c, i){
         h += '<button type="button" class="fx-dlg-row" data-fx-dup="' + i + '"><b>' + esc(custName(c)) + '</b> ' +
           esc(custCompany(c)) + '<br><span class="muted">' + esc(custPhone(c) || custWhatsapp(c)) + ' · ' +
@@ -4186,23 +4399,18 @@ function saveCustomerFlow(data, existingId, onDone, onUseExisting, force){
       });
       $('fxDupForce').onclick = function(){ closeDlg(); saveCustomerFlow(data, existingId, onDone, onUseExisting, true); };
       $('fxDupCancel').onclick = closeDlg;
-      return null;
+      return Promise.resolve(null);
     }
-    if (!res.ok) { toast(errText(res, '客户保存失败 Customer save failed')); return null; }
-    var cust = (res.j && (res.j.customer || res.j)) || {};
-    if (!cust.id && existingId) cust.id = existingId;
-    return loadBootstrap(true).then(function(){
-      var saved = cust.id ? (custById(cust.id) || cust) : null;
-      if (!saved) {
-        var pk = phoneKey(data.phone || data.whatsapp);
-        saved = X.customers.filter(function(c){ return pk && phoneKey(custPhone(c) || custWhatsapp(c)) === pk; })
-          .sort(function(a, b){ return dateMs(b.created_at) - dateMs(a.created_at); })[0] || cust;
-      }
-      toast('客户已保存 Customer saved');
-      if (onDone) onDone(saved);
-      return saved;
-    });
-  }).catch(function(){ toast('客户保存失败，请检查网络 Customer save failed'); return null; });
+  }
+  var saved = fxUpsertLocal('customer', data);
+  enqueueFx({ kind:'customer', entity:'customer', entityId:data.id, coalesceKey:'customer:' + data.id,
+    label:'客户 Customer ' + (data.name || ''), method: existingId ? 'PATCH' : 'POST',
+    path: existingId ? '/api/crm/customers/' + encodeURIComponent(existingId) : '/api/crm/customers',
+    body:{ customer:clone(data), force:!!force } });
+  saveFxLocal();
+  toast('客户已存本机，点「一键上传服务器」后别人才能看到 Saved on this device — tap Upload to send');
+  if (onDone) onDone(saved);
+  return Promise.resolve(saved);
 }
 
 /* ================= new / existing customer for factory order ================= */
@@ -4217,7 +4425,7 @@ function factoryCustomerPickHTML(param){
     '<small>' + esc(factName(f)) + '</small></h1></div>';
   h += errorBannerHTML();
   if (mode === 'new') {
-    h += '<form id="fxNewCustForm" class="fx-form"><div class="card"><h2>Customer Details 客户资料 <small>先存客户，再填订单</small></h2><div class="grid">' +
+    h += '<form id="fxNewCustForm" class="fx-form"><div class="card"><h2>Customer Details 客户资料 <small>先存客户到本机，再填订单</small></h2><div class="grid">' +
       fxField('fcnName', 'Customer Name 客户名称 *', 'text', '', 'placeholder="例：John Banda / ABC Ltd"') +
       fxField('fcnCompany', 'Company 公司', 'text', '') +
       fxField('fcnContact', 'Contact Person 联系人', 'text', '') +
@@ -4226,7 +4434,7 @@ function factoryCustomerPickHTML(param){
       fxField('fcnArea', 'Area 区域', 'text', '', 'placeholder="例：Lusaka / Chongwe / Kitwe"') +
       fxSelect('fcnType', 'Customer Type 客户类型', CUST_TYPES.map(function(t){ return { value:t.code, label:t.en + ' ' + t.zh }; }), 'individual') +
       '</div><button type="submit" class="btn primary block" style="min-height:52px;font-size:17px;margin-top:14px">Save Customer & Continue 保存客户，继续下单</button>' +
-      '<p class="muted">如果电话/名字和已有客户重复，会弹窗让你选用已有客户，不会重复建。Duplicates will prompt you to pick the existing customer.</p>' +
+      '<p class="muted">如果电话/名字和已有客户重复，会弹窗让你选用已有客户，不会重复建。保存先存本机，点「一键上传服务器」才传。Duplicates will prompt you to pick the existing customer.</p>' +
       '</div></form>';
     return h;
   }
@@ -4297,7 +4505,7 @@ function postPickCustomer(){
   });
   if (!list.length) return;
   var box = document.createElement('div');
-  box.innerHTML = '<div class="card" style="margin-top:14px"><h2>Customer Management Customers 客户管理里的客户 <small>点一个带出资料下制衣单</small></h2>' +
+  box.innerHTML = '<div class="card" style="margin-top:14px"><h2>Customers in Customer Management 客户管理里的客户 <small>点一个带出资料下制衣单</small></h2>' +
     list.slice(0, 30).map(function(c){
       var counts = custOrderCounts(c);
       return '<button type="button" class="pick-row" data-fx-crm-pick="' + esc(c.id) + '">' +
@@ -4441,7 +4649,7 @@ function factoryOrderFormHTML(param){
   if (!isEdit) h += '<div class="fx-actions" style="margin-top:10px"><button type="button" class="btn small" id="foChangeCust">Change Customer 换客户</button></div>';
   h += '</div>';
   var methods = [
-    { value:'pickup', label:'Customer Pickup 客户自取' },
+    { value:'pickup', label:'Customer Collection 客户自取' },
     { value:'factory_delivery', label:'Factory Delivery 工厂送货' },
     { value:'courier', label:'Courier / Logistics 快递/物流' }
   ];
@@ -4465,7 +4673,7 @@ function factoryOrderFormHTML(param){
   if (isEdit) {
     h += '<div class="card"><h2>Edit Reason 修改原因</h2>' +
       fxTextarea('foReason', 'Reason 原因（没有直接修改权限时提交审批用）', '') +
-      '<p class="muted">保存后如果需要审批，会提示已提交审批，批准前订单保持原样。If approval is required, you will be told it was submitted and the order stays unchanged until approved.</p></div>';
+      '<p class="muted">保存先存本机；点「一键上传服务器」后，如果需要审批会提交审批，批准前服务器上的订单保持原样。Saved on this device first. After upload, if approval is required, the order on the server stays unchanged until approved.</p></div>';
   }
   h += '<button type="submit" class="btn primary block" id="foSubmit" style="min-height:52px;font-size:17px">' +
     (isEdit ? 'Save Changes 保存修改' : 'Submit Order 提交订单') + '</button></form>';
@@ -4646,18 +4854,18 @@ function submitFactoryOrder(){
   function saveProducts(idx){
     if (idx >= toSave.length) return Promise.resolve(true);
     var it = toSave[idx];
-    var product = { factory:f, name:it.name, model:it.model, category:it.category, spec:it.spec, size:it.size,
+    var product = { id:uid(), factory:f, name:it.name, model:it.model, category:it.category, spec:it.spec, size:it.size,
       material:it.material, color:it.color, surface_treatment:it.surface_treatment,
       length:it.length, width:it.width, height:it.height, board_material:it.board_material, fabric:it.fabric,
       custom_requirements:it.custom_requirements, needs_installation:!!it.needs_installation, packaging:it.packaging,
       unit:it.unit, reference_price:num(it.unit_price), currency:val('foCurrency'),
-      stock_type:it.stock_type, photos:refsNorm(it.files), active:true };
-    return apiJSON('/api/factory/products', 'POST', { product:product }).then(function(res){
-      if (!res.ok) { fail(errText(res, '保存到产品库失败 Save to product library failed')); return false; }
-      var p = (res.j && (res.j.product || res.j)) || {};
-      if (p.id) { it.product_id = p.id; it._savedProductId = p.id; }
-      return saveProducts(idx + 1);
-    }).catch(function(){ fail('保存到产品库失败，请检查网络 Save to library failed'); return false; });
+      stock_type:it.stock_type, photos:refsNorm(it.files), active:true, created_at:Date.now(), updated_at:Date.now() };
+    fxUpsertLocal('product', product);
+    enqueueFx({ kind:'product', entity:'product', entityId:product.id, coalesceKey:'product:' + product.id,
+      label:'产品 Product ' + (product.name || ''), method:'POST', path:'/api/factory/products',
+      body:{ product:clone(product) } });
+    it.product_id = product.id; it._savedProductId = product.id;
+    return saveProducts(idx + 1);
   }
   saveProducts(0).then(function(ok){
     if (!ok) return;
@@ -4706,26 +4914,22 @@ function submitFactoryOrder(){
       order.payments = pays;
     }
     var reason = isEdit ? val('foReason') : '';
-    var path = isEdit ? '/api/factory/orders/' + encodeURIComponent(fo.orderId) : '/api/factory/orders';
-    return apiJSON(path, isEdit ? 'PATCH' : 'POST', { order:order, reason:reason }).then(function(res){
-      if (res.status === 202 || (res.j && res.j.approval_required)) {
-        toast('已提交审批，批准前订单保持原样 Submitted for approval — order unchanged until approved');
-        X.fo = null;
-        return loadBootstrap(true).then(function(){
-          if (isEdit) go('factoryOrderDetail', { factory:f, orderId:fo.orderId });
-          else go('factoryOrders', { factory:f });
-        });
-      }
-      if (!res.ok) { fail(errText(res, '订单保存失败 Order save failed')); return; }
-      var saved = (res.j && (res.j.order || res.j)) || {};
-      var oid = saved.id || fo.orderId;
-      X.fo = null;
-      toast('订单已保存 Order saved' + (saved.order_no ? ' · ' + saved.order_no : ''));
-      return loadBootstrap(true).then(function(){
-        if (oid) go('factoryOrderDetail', { factory:f, orderId:oid });
-        else go('factoryOrders', { factory:f });
-      });
-    }).catch(function(){ fail('订单保存失败，请检查网络 Order save failed'); });
+    if (!isEdit && !order.id) order.id = uid();
+    if (isEdit) order.id = fo.orderId;
+    if (!order.created_at) order.created_at = Date.now();
+    order.updated_at = Date.now();
+    fxUpsertLocal('order', order);
+    enqueueFx({ kind:'order', entity:'order', entityId:order.id, coalesceKey:'order:' + order.id,
+      label:'订单 Order ' + (order.customer_name || ''), method: isEdit ? 'PATCH' : 'POST',
+      path: isEdit ? '/api/factory/orders/' + encodeURIComponent(fo.orderId) : '/api/factory/orders',
+      body:{ order:clone(order), reason:reason } });
+    saveFxLocal();
+    var oid = order.id;
+    X.fo = null;
+    toast('订单已存本机，点「一键上传服务器」后别人才能看到 Order saved on this device — tap Upload to send');
+    if (oid) go('factoryOrderDetail', { factory:f, orderId:oid });
+    else go('factoryOrders', { factory:f });
+    return Promise.resolve(true);
   });
 }
 
@@ -4792,7 +4996,7 @@ function bindFactoryOrders(param){
 
 /* ================= factory order detail 订单详情 ================= */
 function deliveryMethodLabel(code){
-  var map = { pickup:'Customer Pickup 客户自取', factory_delivery:'Factory Delivery 工厂送货',
+  var map = { pickup:'Customer Collection 客户自取', factory_delivery:'Factory Delivery 工厂送货',
     courier:'Courier / Logistics 快递/物流', installation:'Delivery + Installation 送货并安装' };
   return map[code] || s(code || '—');
 }
@@ -4868,7 +5072,7 @@ function factoryOrderDetailHTML(param){
 
   /* 附件 */
   h += '<div class="card"><h2>Attachments 附件</h2><div id="fodAttachList">' + fileListHTML(o.attachments) + '</div>' +
-    (canEdit ? '<div style="margin-top:10px"><input type="file" id="fodAttachInput" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip"><p class="muted">选文件后立即上传保存。Files upload and save immediately.</p></div>' : '') + '</div>';
+    (canEdit ? '<div style="margin-top:10px"><input type="file" id="fodAttachInput" multiple accept="image/*,.pdf,.doc,.docx,.xls,.xlsx,.zip"><p class="muted">选文件后先存本机，点「一键上传服务器」才传。Files are saved on this device first; tap Upload to send.</p></div>' : '') + '</div>';
 
   /* 付款 */
   if (fp.payment_view) {
@@ -4956,7 +5160,7 @@ function factoryOrderDetailHTML(param){
   /* 删除 */
   if (canEdit || canFactory(f, 'create')) {
     h += '<div class="card"><h2>Delete Order 删除订单</h2>' +
-      '<p class="muted">提交删除申请后，要有审批权限的人批准才会删除；批准前订单保持原样。Deletion needs approval — the order stays unchanged until approved.</p>' +
+      '<p class="muted">删除申请先存本机，上传后要有审批权限的人批准才会删除；批准前订单保持原样。The delete request is saved on this device first; after upload, deletion needs approval and the order stays unchanged until approved.</p>' +
       '<button type="button" class="btn danger" id="fodDelete">Request Delete 申请删除</button></div>';
   }
   return h;
@@ -4964,16 +5168,16 @@ function factoryOrderDetailHTML(param){
 function patchFactoryOrder(o, changes, reason, doneMsg){
   var order = clone(o);
   for (var k in changes) order[k] = changes[k];
-  return apiJSON('/api/factory/orders/' + encodeURIComponent(o.id), 'PATCH', { order:order, reason:reason || '' })
-    .then(function(res){
-      if (res.status === 202 || (res.j && res.j.approval_required)) {
-        toast('已提交审批，批准前订单保持原样 Submitted for approval — unchanged until approved');
-      } else if (!res.ok) {
-        toast(errText(res, '保存失败 Save failed'));
-        return false;
-      } else toast(doneMsg || '已保存 Saved');
-      return loadBootstrap(true).then(function(){ render(); return true; });
-    }).catch(function(){ toast('保存失败，请检查网络 Save failed'); return false; });
+  order.updated_at = Date.now();
+  fxUpsertLocal('order', order);
+  enqueueFx({ kind:'order', entity:'order', entityId:o.id, coalesceKey:'order:' + o.id,
+    label:'订单修改 Order update ' + (o.order_no || o.customer_name || ''), method:'PATCH',
+    path:'/api/factory/orders/' + encodeURIComponent(o.id),
+    body:{ order:clone(order), reason:reason || '' } });
+  saveFxLocal();
+  toast((doneMsg || '已保存 Saved') + '（本机，待上传 On device, pending upload）');
+  render();
+  return Promise.resolve(true);
 }
 function bindFactoryOrderDetail(param){
   var o = param && param.orderId ? fordById(param.orderId) : null;
@@ -5031,14 +5235,26 @@ function bindFactoryOrderDetail(param){
         date:val('fodPayDate') || todayStr(), method:val('fodPayMethod'), remark:val('fodPayRemark'),
         received_by_name:myName(), created_at:Date.now() };
       if (ref) { payment.receipt_key = ref.key; payment.receipt_name = ref.name; payment.receipt = ref; }
-      return apiJSON('/api/factory/orders/' + encodeURIComponent(o.id) + '/payments', 'POST', { payment:payment });
-    }).then(function(res){
+      var order = clone(o);
+      order.payments = arr(order.payments).concat([payment]);
+      order.updated_at = Date.now();
+      fxUpsertLocal('order', order);
+      var createQueued = X.queue.some(function(q){ return q.coalesceKey === 'order:' + o.id && q.method === 'POST'; });
+      if (createQueued) {
+        enqueueFx({ kind:'order', entity:'order', entityId:o.id, coalesceKey:'order:' + o.id,
+          label:'订单 Order ' + (o.customer_name || ''), method:'POST', path:'/api/factory/orders',
+          body:{ order:clone(order), reason:'' } });
+      } else {
+        enqueueFx({ kind:'payment', entityId:o.id, coalesceKey:'payment:' + payment.id,
+          label:'付款 Payment ' + (o.order_no || o.customer_name || ''), method:'POST',
+          path:'/api/factory/orders/' + encodeURIComponent(o.id) + '/payments',
+          body:{ payment:clone(payment) } });
+      }
+      saveFxLocal();
       addPay.disabled = false;
-      if (res && res.status === 202) { toast('已提交审批 Submitted for approval'); }
-      else if (!res || !res.ok) { toast(errText(res, '付款保存失败 Payment save failed')); return; }
-      else toast('付款已保存 Payment saved');
-      loadBootstrap(true).then(function(){ render(); });
-    }).catch(function(){ addPay.disabled = false; toast('付款保存失败，请检查网络 Payment save failed'); });
+      toast('付款已存本机，点「一键上传服务器」后别人才能看到 Payment saved on this device — tap Upload to send');
+      render();
+    }).catch(function(){ addPay.disabled = false; toast('付款保存失败 Payment save failed'); });
   };
   qsa('[data-fod-receipt]').forEach(function(b){
     b.onclick = function(){
@@ -5050,12 +5266,17 @@ function bindFactoryOrderDetail(param){
     b.onclick = function(){
       var pid = b.getAttribute('data-fod-paydel');
       askReason('Request Delete Payment 申请删除付款', function(reason){
-        apiJSON('/api/factory/orders/' + encodeURIComponent(o.id) + '/payments/' + encodeURIComponent(pid) + '/delete-request',
-          'POST', { reason:reason }).then(function(res){
-          if (!res.ok && res.status !== 202) { toast(errText(res, '申请失败 Request failed')); return; }
-          toast('删付款申请已提交，批准后才会删除 Delete request submitted');
-          loadBootstrap(true).then(function(){ render(); });
-        }).catch(function(){ toast('申请失败，请检查网络 Request failed'); });
+        var ph = { id:'local-' + uid(), type:'factory_payment_delete', kind:'factory_payment_delete',
+          factory:f, order_id:o.id, order_no:o.order_no || '', reason:reason, status:'pending',
+          requested_by_name:myName(), created_at:Date.now(), _local:true };
+        X.approvals.unshift(ph);
+        enqueueFx({ kind:'approval_request', entityId:o.id, placeholder:clone(ph),
+          label:'删付款申请 Delete-payment request ' + (o.order_no || ''), method:'POST',
+          path:'/api/factory/orders/' + encodeURIComponent(o.id) + '/payments/' + encodeURIComponent(pid) + '/delete-request',
+          body:{ reason:reason } });
+        saveFxLocal();
+        toast('删付款申请已存本机，上传后等审批 Delete-payment request saved on this device — approval after upload');
+        render();
       });
     };
   });
@@ -5087,12 +5308,17 @@ function bindFactoryOrderDetail(param){
   var del = $('fodDelete');
   if (del) del.onclick = function(){
     askReason('Request Delete Order 申请删除订单', function(reason){
-      apiJSON('/api/factory/orders/' + encodeURIComponent(o.id) + '/delete-request', 'POST', { reason:reason })
-        .then(function(res){
-          if (!res.ok && res.status !== 202) { toast(errText(res, '申请失败 Request failed')); return; }
-          toast('删除申请已提交，批准后才会删除 Delete request submitted');
-          loadBootstrap(true).then(function(){ render(); });
-        }).catch(function(){ toast('申请失败，请检查网络 Request failed'); });
+      var ph = { id:'local-' + uid(), type:'factory_delete', kind:'factory_delete',
+        factory:f, order_id:o.id, order_no:o.order_no || '', reason:reason, status:'pending',
+        requested_by_name:myName(), created_at:Date.now(), _local:true };
+      X.approvals.unshift(ph);
+      enqueueFx({ kind:'approval_request', entityId:o.id, placeholder:clone(ph),
+        label:'删订单申请 Delete-order request ' + (o.order_no || ''), method:'POST',
+        path:'/api/factory/orders/' + encodeURIComponent(o.id) + '/delete-request',
+        body:{ reason:reason } });
+      saveFxLocal();
+      toast('删除申请已存本机，上传后等审批 Delete request saved on this device — approval after upload');
+      render();
     });
   };
 }
@@ -5314,13 +5540,20 @@ function bindProductForm(param){
     return product;
   }
   function saveProduct(product, doneMsg){
-    var path = existing ? '/api/factory/products/' + encodeURIComponent(existing.id) : '/api/factory/products';
-    return apiJSON(path, existing ? 'PATCH' : 'POST', { product:product }).then(function(res){
-      if (!res.ok) { toast(errText(res, '产品保存失败 Product save failed')); return false; }
-      toast(doneMsg || '产品已保存 Product saved');
-      X.pf = null;
-      return loadBootstrap(true).then(function(){ go('productLibrary', { factory:f }); return true; });
-    }).catch(function(){ toast('产品保存失败，请检查网络 Product save failed'); return false; });
+    if (!existing && !product.id) product.id = uid();
+    if (existing) product.id = existing.id;
+    if (!product.created_at) product.created_at = Date.now();
+    product.updated_at = Date.now();
+    fxUpsertLocal('product', product);
+    enqueueFx({ kind:'product', entity:'product', entityId:product.id, coalesceKey:'product:' + product.id,
+      label:'产品 Product ' + (product.name || ''), method: existing ? 'PATCH' : 'POST',
+      path: existing ? '/api/factory/products/' + encodeURIComponent(existing.id) : '/api/factory/products',
+      body:{ product:clone(product) } });
+    saveFxLocal();
+    toast((doneMsg || '产品已保存 Product saved') + '（本机，待上传 On device, pending upload）');
+    X.pf = null;
+    go('productLibrary', { factory:f });
+    return Promise.resolve(true);
   }
   var form = $('pfForm');
   if (form) form.onsubmit = function(e){
@@ -5384,11 +5617,11 @@ function crmHTML(){
   var stats = X.stats || {};
   var pendingCount = typeof stats.pending_followups === 'number' ? stats.pending_followups : followups.length;
   var lowCount = typeof stats.low_open === 'number' ? stats.low_open : low.length;
-  var h = headHTML('factorySelect', '选择工厂 Factories', 'Customer Management 客户管理',
+  var h = headHTML(null, null, 'Customer Management 客户管理',
     'CUSTOMERS, FOLLOW-UPS & SATISFACTION 客户、回访与满意度',
     '<span style="display:flex;gap:10px;width:100%">' +
-    (cp.create ? '<button type="button" class="btn primary" id="crmAdd" style="flex:1">＋ Add Customer 添加客户</button>' : '') +
-    (cp.export ? '<button type="button" class="btn" id="crmExport" style="flex:1">Marketing Export 宣传导出</button>' : '') + '</span>');
+    (cp.create ? '<button type="button" class="btn primary" id="crmAdd" style="flex:1;min-height:52px;font-size:15px;line-height:1.35">＋ Add Customer 添加客户</button>' : '') +
+    (cp.export ? '<button type="button" class="btn" id="crmExport" style="flex:1;min-height:52px;font-size:15px;line-height:1.35">Marketing Export 宣传导出</button>' : '') + '</span>');
   h += errorBannerHTML();
   /* 统计卡 */
   h += '<div class="fx-stats">' +
@@ -5398,7 +5631,7 @@ function crmHTML(){
     '<div class="t">Pending Follow-ups 待回访</div><div class="d">已交货还没回访，点开打电话回访 Tap to open</div></button>' +
     '<button type="button" class="fx-stat' + (lowCount ? ' warn' : '') + '" id="crmStatLow"><div class="n">' + lowCount + '</div>' +
     '<div class="t">Low Scores Open 低分待处理</div><div class="d">NPS 0–6 还没处理完，点开处理 Tap to handle</div></button>' +
-    '<div class="fx-stat"><div class="t" style="margin-top:0">Overall NPS 整体满意度</div>' +
+    '<div class="fx-stat"><div class="t" style="margin-top:0">Overall NPS 整体 NPS</div>' +
     BIZ_KEYS.map(function(f){
       var r = factoryNPS(f);
       return '<div class="d" style="font-size:14px;color:var(--ink)"><b>' + esc(factShort(f)) + '</b>：' +
@@ -5501,28 +5734,26 @@ function bindCrm(){
   var ex = $('crmExport');
   if (ex) ex.onclick = function(){
     var flt = X.crmFilters;
-    ex.disabled = true;
-    apiJSON('/api/crm/export', 'POST', { filters:{
-      q: flt.q, factory: flt.factory, interested_factory: flt.factory,
-      area: flt.area, type: flt.type, status: flt.status, sort_nps: flt.sortNps,
-      marketing_only: true
-    } }).then(function(res){
-      ex.disabled = false;
-      if (!res.ok) { toast(errText(res, '宣传导出失败 Export failed')); return; }
-      var rows = arr(res.j && res.j.rows);
-      if (!rows.length) { toast('没有符合筛选的客户可导出 No customers to export'); return; }
-      downloadCSV('zptb-marketing-customers-' + todayStr() + '.csv', rows.map(function(r){
-        var row = {};
-        for (var k in r) row[k] = Array.isArray(r[k]) ? r[k].join(';') : r[k];
-        if (row.marketing_consent == null && row.consent_marketing == null && row.agree_marketing == null) {
-          var c = r.id ? custById(r.id) : null;
-          row.marketing_consent = c ? !!(c.marketing_consent || c.consent_marketing) : '';
-          row.do_not_contact = c ? !!c.do_not_contact : (row.do_not_contact || '');
-        }
-        return row;
-      }));
-      toast('宣传名单已导出 Marketing list exported（' + rows.length + ' 人）');
-    }).catch(function(){ ex.disabled = false; toast('宣传导出失败，请检查网络 Export failed'); });
+    var rows = X.customers.filter(function(c){
+      if (c.do_not_contact || !(c.marketing_consent || c.consent_marketing)) return false;
+      if (flt.factory && custInterests(c).indexOf(flt.factory) < 0) return false;
+      if (flt.area && custArea(c) !== flt.area) return false;
+      if (flt.type && c.type !== flt.type) return false;
+      if (flt.status && (c.status || 'active') !== flt.status) return false;
+      if (flt.q) {
+        var hay = [custName(c), custCompany(c), custPhone(c), custWhatsapp(c), custArea(c)].join(' ').toLowerCase();
+        if (hay.indexOf(flt.q.trim().toLowerCase()) < 0) return false;
+      }
+      return true;
+    }).map(function(c){
+      return { name:custName(c), company:custCompany(c), contact:custContact(c),
+        phone:custPhone(c), whatsapp:custWhatsapp(c), area:custArea(c), address:c.address || '',
+        type:c.type || '', status:c.status || '', categories:custInterests(c).join(';'),
+        marketing_consent:true, do_not_contact:false };
+    });
+    if (!rows.length) { toast('没有符合筛选且同意接收宣传的客户 No consenting customers to export'); return; }
+    downloadCSV('zptb-marketing-customers-' + todayStr() + '.csv', rows);
+    toast('宣传名单已导出 Marketing list exported（' + rows.length + ' 人）');
   };
   qsa('[data-crm-cust]').forEach(function(b){
     b.onclick = function(){ go('crmCustomer', { id:b.getAttribute('data-crm-cust'), tab:'all' }); };
@@ -5542,17 +5773,19 @@ function bindCrm(){
       var id = b.getAttribute('data-crm-low-close');
       var result = val('crmLowResult');
       if (!result) { toast('请先填处理结果 Please write the handling result'); return; }
-      b.disabled = true;
-      apiJSON('/api/crm/surveys/' + encodeURIComponent(id), 'PATCH', { survey:{
-        id:id, handling_result:result, handling_status:'closed', low_status:'closed',
-        closed:true, handled_by:myName(), handled_at:Date.now()
-      } }).then(function(res){
-        if (res.status === 202 || (res.j && res.j.approval_required)) toast('已提交审批 Submitted for approval');
-        else if (!res.ok) { toast(errText(res, '保存失败 Save failed')); b.disabled = false; return; }
-        else toast('低分已处理并关闭 Low score handled & closed');
-        X.lowOpenId = '';
-        loadBootstrap(true).then(function(){ render(); });
-      }).catch(function(){ b.disabled = false; toast('保存失败，请检查网络 Save failed'); });
+      var sv = null;
+      X.surveys.forEach(function(x){ if (x.id === id) sv = x; });
+      var patch = { id:id, handling_result:result, handling_status:'closed', low_status:'closed',
+        closed:true, handled_by:myName(), handled_at:Date.now() };
+      if (sv) { for (var k in patch) sv[k] = patch[k]; sv._pendingUpload = true; }
+      enqueueFx({ kind:'survey', entity:'survey', entityId:id, coalesceKey:'survey:' + id,
+        label:'低分处理 Low-score handling', method:'PATCH',
+        path:'/api/crm/surveys/' + encodeURIComponent(id),
+        body:{ survey: sv ? clone(sv) : patch } });
+      saveFxLocal();
+      X.lowOpenId = '';
+      toast('低分处理已存本机，点「一键上传服务器」后生效 Saved on this device — tap Upload to send');
+      render();
     };
   });
 }
@@ -5682,7 +5915,7 @@ function crmCustomerHTML(param){
     kvHTML('Type 类型', esc(custTypeLabel(c.type))) +
     kvHTML('Status 状态', esc(custStatusLabel(c.status)) + (c.do_not_contact ? ' <span class="fx-red">Do Not Contact 不要联系</span>' : '')) +
     kvHTML('Business Categories 所属分类', bizBadgesHTML(c)) +
-    kvHTML('Personal NPS 个人满意度', nps ? '<span class="fx-amt">NPS ' + nps.nps + '</span> · ' + nps.count + ' 次回访 · 平均 Avg ' + nps.avg : '暂无回访 No survey yet') +
+    kvHTML('Personal NPS 个人 NPS', nps ? '<span class="fx-amt">NPS ' + nps.nps + '</span> · ' + nps.count + ' 次回访 · 平均 Avg ' + nps.avg : '暂无回访 No survey yet') +
     kvHTML('Orders 订单', counts.total + '（制衣 ' + counts.garment + ' · 五金 ' + counts.hardware + ' · 家具 ' + counts.furniture + ' · 外贸 ' + counts.foreign_trade + '）') +
     kvHTML('Next Follow-up 下次跟进', esc(fmtDate(pick(c, ['next_followup_date','next_follow_up'], '')))) +
     kvHTML('Marketing 宣传同意', (c.marketing_consent || c.consent_marketing) ? 'Agreed 已同意' : 'Not agreed 未同意') +
@@ -5988,17 +6221,21 @@ function bindSurveyForm(param){
       survey.needs_quote_help = sf.needsQuote;
     }
     var btn = $('sfSubmit'); if (btn) btn.disabled = true;
-    var path = sf.existing && sf.existing.id ? '/api/crm/surveys/' + encodeURIComponent(sf.existing.id) : '/api/crm/surveys';
-    apiJSON(path, sf.existing && sf.existing.id ? 'PATCH' : 'POST', { survey:survey }).then(function(res){
-      if (btn) btn.disabled = false;
-      if (res.status === 202 || (res.j && res.j.approval_required)) {
-        toast('已提交审批 Submitted for approval');
-      } else if (!res.ok) { toast(errText(res, '回访保存失败 Survey save failed')); return; }
-      else toast(sf.contacted
-        ? ('回访已保存 Survey saved · NPS ' + sf.nps + (sf.nps <= 6 ? '（低分已进待处理 Low score added to handling list）' : ''))
-        : '已记下次联系日期 Next contact date saved');
-      loadBootstrap(true).then(function(){ surveyBack(param); });
-    }).catch(function(){ if (btn) btn.disabled = false; toast('回访保存失败，请检查网络 Survey save failed'); });
+    var isEditSv = !!(sf.existing && sf.existing.id);
+    if (!survey.id) survey.id = isEditSv ? sf.existing.id : uid();
+    if (!survey.created_at) survey.created_at = Date.now();
+    survey.updated_at = Date.now();
+    fxUpsertLocal('survey', survey);
+    enqueueFx({ kind:'survey', entity:'survey', entityId:survey.id, coalesceKey:'survey:' + survey.id,
+      label:'满意度回访 Satisfaction survey ' + (survey.customer_name || ''), method: isEditSv ? 'PATCH' : 'POST',
+      path: isEditSv ? '/api/crm/surveys/' + encodeURIComponent(survey.id) : '/api/crm/surveys',
+      body:{ survey:clone(survey) } });
+    saveFxLocal();
+    if (btn) btn.disabled = false;
+    toast(sf.contacted
+      ? ('回访已存本机，点「一键上传服务器」后别人才能看到 Survey saved on this device — tap Upload to send · NPS ' + sf.nps + (sf.nps <= 6 ? '（低分待处理 Low score to handle）' : ''))
+      : '已记下次联系日期（本机，待上传）Next contact date saved on this device');
+    surveyBack(param);
   };
 }
 
@@ -6070,7 +6307,7 @@ function approvalFactory(a){
 function approvalsAllHTML(){
   if (!canAnyApproveAll()) return noAccessFx('factorySelect');
   var filter = X.apprFilter || 'all';
-  var h = headHTML('factorySelect', '选择工厂 Factories', 'Approvals 待审批',
+  var h = headHTML('factorySelect', '选择工厂 Select Factory', 'Approvals 待审批',
     'ALL FACTORIES 全部工厂的申请');
   h += errorBannerHTML();
   h += '<div class="fx-tabs">' +
@@ -6107,8 +6344,9 @@ function approvalsAllHTML(){
       '<span class="r2"><span>申请人 Requested by ' + esc(requester || '—') + '</span>' +
       '<span>' + esc(a.created_at ? new Date(dateMs(a.created_at) || a.created_at).toLocaleString() : '') + '</span></span>' +
       '<span class="fx-actions" style="margin-top:8px">' +
-      '<button type="button" class="btn small primary" data-appr-yes="' + esc(a.id) + '">Approve 批准</button>' +
-      '<button type="button" class="btn small danger" data-appr-no="' + esc(a.id) + '">Reject 拒绝</button>' +
+      (a._local ? '<span class="status pending">待上传 Pending upload</span>'
+        : '<button type="button" class="btn small primary" data-appr-yes="' + esc(a.id) + '">Approve 批准</button>' +
+          '<button type="button" class="btn small danger" data-appr-no="' + esc(a.id) + '">Reject 拒绝</button>') +
       (oid && (f === 'hardware' || f === 'furniture')
         ? '<button type="button" class="btn small" data-appr-order="' + esc(oid) + '" data-appr-ofact="' + f + '">View Order 看订单</button>' : '') +
       '</span></div>';
@@ -6122,13 +6360,15 @@ function bindApprovalsAll(){
   });
   var g = $('apprGarment'); if (g) g.onclick = function(){ go('approvals'); };
   function decide(id, approve){
-    apiJSON('/api/factory/approvals/' + encodeURIComponent(id) + '/decide', 'POST', { approve:approve })
-      .then(function(res){
-        if (!res.ok) { toast(errText(res, '操作失败 Failed')); return; }
-        toast(approve ? '已批准 Approved' : '已拒绝 Rejected');
-        X.approvalsFresh = false;
-        loadBootstrap(true).then(function(){ return fetchApprovals(); }).then(function(){ render(); });
-      }).catch(function(){ toast('操作失败，请检查网络 Failed'); });
+    if (s(id).indexOf('local-') === 0) { toast('这条申请还没上传，先点「一键上传服务器」 Not uploaded yet — tap Upload first'); return; }
+    X.approvals.forEach(function(a){ if (a.id === id) { a.status = approve ? 'approved' : 'rejected'; a._pendingUpload = true; } });
+    enqueueFx({ kind:'approval_decide', entityId:id, coalesceKey:'decide:' + id,
+      label:'审批决定 Approval decision', method:'POST',
+      path:'/api/factory/approvals/' + encodeURIComponent(id) + '/decide',
+      body:{ approve:approve } });
+    saveFxLocal();
+    toast((approve ? '已批准 Approved' : '已拒绝 Rejected') + '（本机，待上传 On device, pending upload）');
+    render();
   }
   qsa('[data-appr-yes]').forEach(function(b){ b.onclick = function(){ decide(b.getAttribute('data-appr-yes'), true); }; });
   qsa('[data-appr-no]').forEach(function(b){ b.onclick = function(){ decide(b.getAttribute('data-appr-no'), false); }; });
@@ -6152,10 +6392,6 @@ function dispatchNew(view, param, v){
     return;
   }
   loadBootstrap(false);
-  if (view === 'approvalsAll' && !X.approvalsFresh) {
-    X.approvalsFresh = true;
-    fetchApprovals();
-  }
   if (view === 'factorySelect') { v.innerHTML = factorySelectHTML(); bindFactorySelect(); }
   else if (view === 'factoryHome') { v.innerHTML = factoryHomeHTML(param); bindFactoryHome(param); }
   else if (view === 'factoryCustomerPick') { v.innerHTML = factoryCustomerPickHTML(param); bindFactoryCustomerPick(param); }
@@ -6193,7 +6429,7 @@ render = function(){
   if (NEW_VIEWS[view]) { dispatchNew(view, param, v); hydrateImages(v); return; }
   if (!can('view')) {
     v.innerHTML = noAccessHTML() +
-      '<div style="margin-top:14px"><button type="button" class="btn primary" id="fxNoAccessBack">← Select Factory 选择工厂</button></div>';
+      '<div style="margin-top:14px"><button type="button" class="btn primary" id="fxNoAccessBack">← 选择工厂 Select Factory</button></div>';
     var b = $('fxNoAccessBack'); if (b) b.onclick = function(){ go('factorySelect'); };
     return;
   }
@@ -6215,8 +6451,25 @@ render = function(){
 var origPullAll = pullAll;
 pullAll = function(manual){
   var p = origPullAll(manual);
-  if (S.session && hasAnyNewAccess()) loadBootstrap(true);
+  if (manual && S.session && hasAnyNewAccess()) {
+    return Promise.all([p, loadBootstrap(true), fetchApprovals()]).then(function(){ render(); });
+  }
+  if (S.session && hasAnyNewAccess()) loadBootstrap(false);
   return p;
+};
+var origPushAll = pushAll;
+pushAll = function(){
+  if (!S.session) { toast('未登录：数据只存在本机，请先去工作台登录 Not logged in'); return Promise.resolve(false); }
+  var garmentDirty = S.orders.some(function(o){ return o._dirty; }) || S.customers.some(function(c){ return c._dirty; });
+  if (!garmentDirty && !X.queue.length) { toast('没有待上传的数据 Nothing to upload'); renderSyncbar(); return Promise.resolve(true); }
+  toast('正在上传 Uploading…');
+  return origPushAll(true).then(function(okGarment){
+    return fxUploadQueue().then(function(okFx){
+      if (okGarment && okFx) toast('全部上传完成 All uploaded');
+      renderSyncbar(); render();
+      return okGarment && okFx;
+    });
+  });
 };
 /* ================= init: 默认选工厂页，#crm 直达客户管理，#garment 直达制衣首页 ================= */
 function applyHash(){
@@ -6226,6 +6479,7 @@ function applyHash(){
   if (hash === 'factory' || hash === 'factories') { current = { view:'factorySelect', param:null }; return true; }
   return false;
 }
+loadFxLocal();
 if (!applyHash() && current.view === 'home') current = { view:'factorySelect', param:null };
 window.addEventListener('hashchange', function(){ if (applyHash()) render(); });
 render();
@@ -6238,7 +6492,7 @@ loadBootstrap(false);
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.24.5';
+  var ZPTB_PAGE_VERSION = '2026.12.24.6';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
