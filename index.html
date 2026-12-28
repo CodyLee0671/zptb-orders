@@ -1335,7 +1335,7 @@ dialog::backdrop{background:rgba(11,36,60,.55)}
       }
       return o.payments;
     }
-    function paidTotal(o){ return paymentsOf(o).reduce(function(s, pay){ return s + num(pay.converted); }, 0); }
+    function paidTotal(o){ return paymentsOf(o).reduce(function(s, pay){ return s + (pay.converted != null ? num(pay.converted) : ((!pay.currency || pay.currency === o.currency) ? num(pay.amount) : 0)); }, 0); }
     function orderBalance(o){ return orderTotal(o) - paidTotal(o); }
     /* 编辑订单改了订金/币种时，让订金那笔付款跟上（没有就补、订金清零就去掉） */
     function syncDepositPayment(data){
@@ -4986,6 +4986,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
     html.pwa-standalone #zptbAiPanel{ height:calc(100dvh - 24px - max(env(safe-area-inset-top, 0px), 50px) - env(safe-area-inset-bottom, 0px)); }
     html.pwa-standalone #zptbAiHead{ padding-top:calc(14px + max(env(safe-area-inset-top, 0px), 50px)); }
   }
+  @media (prefers-color-scheme: dark){#zptbAiPanel{background:#16283c;color:#eef4fa;border-color:#2a415c}#zptbAiMsgs{background:#101f30}#zptbAiQuick{background:#101f30}#zptbAiQuickToggle{color:#f5b921}.zptb-ai-bot{background:#1d334d;color:#eef4fa}}
   #zptbAiHead{ background:#10304f; color:#fff; padding:14px 16px; display:flex;
     align-items:center; gap:10px; flex:0 0 auto; }
   #zptbAiHead .t{ font-size:16px; font-weight:700; }
@@ -5023,7 +5024,7 @@ qrcode.stringToBytes = qrcode.stringToBytesFuncs['UTF-8'];
 <div id="zptbAiPanel" role="dialog" aria-label="AI助手 AI Assistant">
   <div id="zptbAiHead">
     <div><div class="t">AI助手 AI Assistant</div>
-    <div class="s">问用法、查订单库存 · Ask how-to &amp; data <span style="opacity:.65">· v21</span></div></div>
+    <div class="s">问用法、查订单库存 · Ask how-to &amp; data</div></div>
     <button id="zptbAiClose" type="button" aria-label="关闭 Close">✕</button>
   </div>
   <div id="zptbAiMsgs"></div>
@@ -6017,7 +6018,7 @@ function aiReminderCardHTML(){
   if (low) bits.push('低分未处理' + low);
   return '<button type="button" id="aiRemindAsk" style="display:block;width:100%;text-align:left;' +
     'background:#fff8e6;border:1px solid #f0d48a;border-left:5px solid #f5b921;border-radius:10px;' +
-    'padding:10px 12px;margin-bottom:12px;font-size:14px;color:var(--ink);cursor:pointer">' +
+    'padding:10px 12px;margin-bottom:12px;font-size:14px;color:#5c4a00;cursor:pointer">' +
     esc(bits.join('·')) + ' <span style="color:#8a6d00;font-weight:700">点开›</span></button>';
 }
 function bindAiReminderCard(){
@@ -6175,10 +6176,28 @@ function lowSurveyList(){
     return true;
   }).sort(function(a, b){ return num(a.nps) - num(b.nps); });
 }
+function overdueAllowed(od){
+  var fp = factoryPerms();
+  var f = od.factory || (od.order_source === 'bulk' ? 'garment' : 'hardware');
+  if (f === 'garment') return can('view') && can('payment_view');
+  if (f === 'hardware') return fp.hardware_view && fp.payment_view;
+  if (f === 'furniture') return fp.furniture_view && fp.payment_view;
+  return false;
+}
 function overdueList(){
   var st = X.stats && X.stats.overdue_balances;
-  if (Array.isArray(st)) return st;
+  if (Array.isArray(st)) return st.filter(overdueAllowed);
   var out = [];
+  S.orders.forEach(function(o){
+    var bal = orderBalance(o);
+    var days = daysSince(o.delivery_date || o.delivered_at || '');
+    if (o.status === 'delivered' && bal > 0.005 && days > 0) {
+      out.push({ order_id:o.id, factory:'garment', order_no:o.order_no,
+        customer_name:o.customer_name || o.company || o.name || '',
+        amount:bal, currency:o.currency, overdue_days:days,
+        responsible:o.responsible_clerk || o.created_by || o.clerk || '' });
+    }
+  });
   X.orders.forEach(function(o){
     var bal = fordBalance(o);
     if (bal <= 0.005 || o.status === 'cancelled') return;
@@ -6190,7 +6209,7 @@ function overdueList(){
         responsible:pick(o, ['responsible_clerk','assigned_to','created_by','clerk'], '') });
     }
   });
-  return out.sort(function(a, b){ return num(b.overdue_days) - num(a.overdue_days); });
+  return out.filter(overdueAllowed).sort(function(a, b){ return num(b.overdue_days) - num(a.overdue_days); });
 }
 function pendingNewApprovals(){
   return X.approvals.filter(function(a){ var st = s(a.status || 'pending'); return st === 'pending'; });
@@ -6425,6 +6444,8 @@ function factorySelectHTML(){
   if (fp.furniture_view) cards += entryCard('fxGoFurniture', 'furniture', 'Furniture Factory', '家具厂',
     'Furniture orders & product library', '家具下单、产品库、查订单',
     unfinishedCount('furniture') ? unfinishedCount('furniture') + ' 未完成' : '');
+  if (cp.view) cards += entryCard('fxGoCrm', 'crm', 'Customers', '客户管理',
+    'Customer records, follow-ups & NPS', '客户资料、回访和满意度', '');
   if (canAnyApproveAll()) {
     var ap = pendingApprovalCount() + pendingNewApprovals().length;
     cards += entryCard('fxGoApprovals', 'approvals', 'Approvals', '待审批',
@@ -6438,7 +6459,7 @@ function factorySelectHTML(){
   h += '<div class="entries">' + cards + '</div>';
   /* 尾款逾期提醒 */
   var overdue = overdueList();
-  if (overdue.length && (fp.payment_view || cp.amount_view || can('payment_view'))) {
+  if (overdue.length) {
     h += '<div class="card" style="margin-top:16px"><h2>Overdue Balances 尾款逾期提醒 <small>' + overdue.length + ' 笔 · 点一笔打开订单</small></h2>';
     overdue.slice(0, 8).forEach(function(od, i){
       var f = od.factory || 'hardware';
@@ -8690,7 +8711,7 @@ render = function(){
   renderSyncbar();
   var view = current.view, param = current.param;
   var sb = $('syncbar');
-  if (sb) sb.style.display = can('view') ? '' : 'none';
+  if (sb) sb.style.display = (can('view') || hasAnyNewAccess()) ? '' : 'none';
   var isCrmView = (view === 'crm' || view === 'crmCustomer' || view === 'crmForm' || view === 'crmFollowups' || view === 'surveyForm');
   var nz = $('siteNameZh'), ne = $('siteNameEn');
   if (nz && ne) {
@@ -8782,7 +8803,7 @@ loadBootstrap(false);
      settings page, so no entry on the main page there (marker only). -->
 <script>
 (function(){
-  var ZPTB_PAGE_VERSION = '2026.12.28.5';
+  var ZPTB_PAGE_VERSION = '2026.12.28.6';
   window.ZPTB_PAGE_VERSION = ZPTB_PAGE_VERSION;
   var latest = null, checking = false;
   var css = document.createElement('style');
